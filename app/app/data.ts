@@ -1,0 +1,184 @@
+// 본 서비스(/app) 고정 데이터. 근거 문서: service-prd.md "2. 기본 데이터"
+// Phase 1은 데이터를 코드에 둔다. Phase 5에서 화면으로 관리하게 바꾼다.
+
+export const BRANCHES = ["마곡점", "광진점", "서초점"] as const;
+export type Branch = (typeof BRANCHES)[number];
+
+export const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
+
+export type Method = "app" | "web" | "sms" | "naver" | "unknown";
+
+export type Vendor = {
+  id: string;
+  name: string;
+  method: Method;
+  methodLabel: string;
+  link?: string;
+};
+
+export const VENDORS: Vendor[] = [
+  { id: "cj", name: "CJ (온리원 푸드넷)", method: "app", methodLabel: "앱" },
+  { id: "sikbom", name: "식봄", method: "app", methodLabel: "앱", link: "https://www.foodspring.co.kr" },
+  { id: "innerpeace", name: "이너피스 (발주퀵)", method: "app", methodLabel: "발주퀵 앱" },
+  { id: "sambupack", name: "삼부팩", method: "web", methodLabel: "앱·웹" },
+  { id: "athome045", name: "엣홈045", method: "naver", methodLabel: "네이버 결제" },
+  { id: "internet-etc", name: "인터넷 기타", method: "unknown", methodLabel: "발주처 확인 필요" },
+  { id: "coupang", name: "쿠팡", method: "web", methodLabel: "앱·웹", link: "https://www.coupang.com" },
+  { id: "seryun", name: "세륜미트커머스", method: "sms", methodLabel: "문자" },
+  { id: "choram", name: "초램 에프앤비", method: "sms", methodLabel: "문자" },
+  { id: "happypack", name: "행복포장", method: "sms", methodLabel: "문자" },
+  { id: "lotte", name: "롯데칠성", method: "unknown", methodLabel: "발주 방식 확인 필요" },
+  { id: "oil", name: "식용유 업체", method: "sms", methodLabel: "문자" },
+];
+// 배민상회는 주문 품목이 아직 확인되지 않아 목록에서 빠져 있다 (service-prd.md 확인 필요).
+
+export function vendorById(id: string): Vendor {
+  const v = VENDORS.find((x) => x.id === id);
+  if (!v) throw new Error(`unknown vendor: ${id}`);
+  return v;
+}
+
+// 발주 그룹 = 화면의 한 묶음. 현장 발주 순서대로 정렬.
+export type Group = {
+  id: string;
+  title: string;
+  days: number[]; // 발주 가능 요일 (0=일 ~ 6=토)
+  deadlineHour?: number; // 이 시각 이전 마감
+  rule: string; // 규칙 한 줄
+  dayNotes?: Record<number, string>; // 특정 요일 안내
+};
+
+export const GROUPS: Group[] = [
+  {
+    id: "cj",
+    title: "CJ",
+    days: [0, 1, 2, 3, 4, 5],
+    deadlineHour: 17,
+    rule: "일~금 · 17:00 이전 · D-2 품목은 2일 전 주문",
+    dayNotes: { 5: "금요일 — 토·월 분량까지 함께 발주해요" },
+  },
+  {
+    id: "sikbom",
+    title: "식봄",
+    days: [0, 1, 2, 3, 4, 5],
+    deadlineHour: 16,
+    rule: "일~금 · 16:00 이전 · D-2 품목은 수요일 주문",
+    dayNotes: { 3: "수요일 — D-2 품목도 오늘 주문해요" },
+  },
+  {
+    id: "innerpeace",
+    title: "이너피스",
+    days: [1, 2, 3, 4],
+    deadlineHour: 19,
+    rule: "월~목 · 19:00 이전",
+    dayNotes: { 4: "목요일 — 금·토·일 사용량까지 함께 발주해요" },
+  },
+  {
+    id: "internet",
+    title: "인터넷 발주",
+    days: [3],
+    rule: "수요일 · 전부 D-2",
+    dayNotes: { 3: "수요일 — 인터넷 발주 필수 확인" },
+  },
+  { id: "coupang", title: "쿠팡", days: [0, 1, 2, 3, 4, 5, 6], rule: "매일 · 필요할 때" },
+  { id: "meat", title: "육류", days: [0, 1, 2, 3, 4], rule: "일~목" },
+  { id: "pasta-box", title: "파스타용기", days: [0, 1, 2, 3, 4], rule: "일~목 · 일수+1" },
+  { id: "drink", title: "음료", days: [0, 1, 2, 3, 4], rule: "일~목 · 넉넉하게 일수+2" },
+  {
+    id: "oil",
+    title: "식용유",
+    days: [2],
+    rule: "화요일 · 폐유도 화요일 발주 → 수요일 입고",
+    dayNotes: { 2: "화요일 — 식용유·폐유 발주하는 날" },
+  },
+];
+
+export type Item = {
+  id: string;
+  name: string;
+  group: string;
+  vendor: string;
+  zone?: string; // 보관 위치
+  d2?: boolean;
+  note?: string;
+};
+
+// 짧게 정의하기 위한 도우미
+function list(
+  group: string,
+  vendor: string,
+  zone: string | undefined,
+  names: (string | { name: string; d2?: boolean; note?: string })[],
+): Item[] {
+  return names.map((n) => {
+    const o = typeof n === "string" ? { name: n } : n;
+    return { id: `${vendor}:${o.name}`, group, vendor, zone, ...o };
+  });
+}
+
+const D2 = (name: string, note?: string) => ({ name, d2: true, note });
+
+export const ITEMS: Item[] = [
+  // CJ (온리원 푸드넷)
+  ...list("cj", "cj", "주방 냉동", ["토마토소스", "봉골레", "치아바타", "게맛살"]),
+  ...list("cj", "cj", "홀 냉장", [
+    D2("샐러드"), "메추리알", "마늘쫑", "총알새송이", "방울토마토", "볶음김치", "루꼴라", "마늘", "갈릭치즈드레싱",
+  ]),
+  ...list("cj", "cj", "드라이 선반", [
+    "굴소스", "올리브", "스위트콘", "홀그레인", "건파슬리", "고추기름", "혼다시", "다시다",
+    D2("쯔란시즈닝"), D2("양고기시즈닝"), D2("투움바시즈닝"),
+  ]),
+  ...list("cj", "cj", "창고 냉동", ["볶음밥", "베이컨", "냉동혼합채소", "치킨텐더", "새우", "소세지"]),
+  ...list("cj", "cj", "홀", ["쌀", "양파"]),
+
+  // 식봄
+  ...list("sikbom", "sikbom", undefined, [
+    "마라소스", D2("레드페퍼"), D2("흑후추분말"), D2("홍게살"), D2("홍게살크림소스"),
+    "냉동명란", "꽃소금", "산초기름", "참맛기름", "들깨맛기름", "특란", "캐러멜라이징어니언",
+  ]),
+
+  // 이너피스 (발주퀵)
+  ...list("innerpeace", "innerpeace", "홀 냉장 · 서초점 확인", ["갈릭디핑소스", "오리엔탈소스", "명란마요소스", "치폴레소스"]),
+  ...list("innerpeace", "innerpeace", "드라이 선반", [
+    "EV 올리브유", "파프리카시즈닝", "우스타소스", "맛소금", "치킨스톡", "봉골레파우더", "백설탕", "피클캔", "할라피뇨", "양파후레이크",
+  ]),
+  ...list("innerpeace", "innerpeace", "창고 냉동", [
+    "그라나빠다노", "앵커버터", "엔젤헤어", "뇨끼", "바질페스토", "사세 윙/봉", "치즈볼", "치즈스틱", "감자튀김(케이준)", "매쉬",
+  ]),
+  ...list("innerpeace", "innerpeace", "홀", [
+    "쿠킹크림", "링귀니", "페투치네", "오이피클",
+    // 우유: CJ 품절 동안 이너피스(믈레코비타). 품절 풀리면 vendor/group을 "cj"로 바꾼다.
+    { name: "우유", note: "믈레코비타 · CJ 품절 중, 풀리면 CJ로" },
+  ]),
+
+  // 인터넷 발주 (D-2, 수요일)
+  ...list("internet", "sambupack", "삼부팩", [
+    "포장봉투", "튀김봉투", "진공포장팩", "감튀용기/뚜껑", "ALA 박스/뚜껑", "ALA p-1 용기", "ALA p-3 용기", "opp 비닐", "ALA 포장봉지",
+  ]),
+  ...list("internet", "athome045", "엣홈045", ["마늘빵"]),
+  ...list("internet", "internet-etc", "발주처 확인 필요", [
+    { name: "숟포물", note: "품목명 확인 필요" }, "딱새우머리", "포스용지",
+  ]),
+
+  // 쿠팡
+  ...list("coupang", "coupang", undefined, [
+    "와사비", "들깨가루", "주방세제", "스펀지 수세미", "철수세미", "행주", "주방랩", "손세정제 리필용",
+    "가위·집게·대나무젓가락·점화기", "부탄가스", "고무장갑", "라텍스 M", "라텍스 L", "비닐장갑",
+    "분리수거 봉투 50L", "소분 비닐봉투", "테이프", "식기세척기 린스", "식기세척기 세제", "건전지류",
+    "공용 물티슈", "주방 페이퍼타올", "락스", "화장실 락퐁", "홀 냅킨", "홀 물티슈", "가글", "종이컵",
+    "두루마리 휴지", "홀 테이블 탑크린 플러스", "유리 세정제", "홀 머리고무끈", "앞치마", "갈릭파우더",
+  ]),
+
+  // 육류
+  ...list("meat", "seryun", "세륜미트커머스", ["돈지방", "우민찌", "우삼겹", "부채큐브", "부채커팅"]),
+  ...list("meat", "choram", "초램 에프앤비", ["양고기"]),
+
+  // 파스타용기
+  ...list("pasta-box", "happypack", undefined, [{ name: "파스타용기", note: "일수+1" }]),
+
+  // 음료
+  ...list("drink", "lotte", undefined, ["펩시", "펩시제로", "칠성사이다", "칠성제로"]),
+
+  // 식용유
+  ...list("oil", "oil", undefined, ["식용유"]),
+];

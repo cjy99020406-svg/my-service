@@ -1,17 +1,14 @@
 // 소개 페이지 (/). 근거 문서: info.md
-// 주 버튼은 본 서비스(/app)가 05단계에서 만들어질 때 링크로 연결한다.
+import Link from "next/link";
 
-function ComingSoonButton() {
+function StartButton() {
   return (
-    <div className="flex flex-col items-start gap-2">
-      <span
-        aria-disabled="true"
-        className="inline-flex items-center bg-accent text-on-accent rounded-[var(--radius)] px-5 py-3 font-semibold opacity-90 cursor-not-allowed"
-      >
-        오늘 발주 시작하기
-      </span>
-      <span className="text-sm text-muted">곧 열려요</span>
-    </div>
+    <Link
+      href="/app"
+      className="inline-flex items-center self-start bg-accent text-on-accent rounded-[var(--radius)] px-5 py-3 font-semibold"
+    >
+      오늘 발주 시작하기
+    </Link>
   );
 }
 
@@ -142,7 +139,7 @@ export default function Home() {
           <p className="text-base leading-relaxed text-muted break-keep">
             흩어진 9곳의 발주처와 요일·마감 규칙을 한 화면에 모았어요. 우기파스타 3개 지점 점장님을 위한 통합 발주 도구예요.
           </p>
-          <ComingSoonButton />
+          <StartButton />
         </div>
         <TodayPreview />
       </section>
@@ -204,7 +201,7 @@ export default function Home() {
       <section className="border-t border-line">
         <div className="max-w-5xl mx-auto px-5 md:px-8 py-16 md:py-24 flex flex-col gap-6">
           <h2 className="text-2xl font-bold break-keep">종이 리스트 대신, 오늘부터 한 화면으로</h2>
-          <ComingSoonButton />
+          <StartButton />
         </div>
       </section>
 
