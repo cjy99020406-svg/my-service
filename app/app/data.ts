@@ -20,7 +20,7 @@ export const VENDORS: Vendor[] = [
   { id: "cj", name: "CJ (온리원 푸드넷)", method: "app", methodLabel: "앱" },
   { id: "sikbom", name: "식봄", method: "app", methodLabel: "앱", link: "https://www.foodspring.co.kr" },
   { id: "innerpeace", name: "이너피스 (발주퀵)", method: "app", methodLabel: "발주퀵 앱" },
-  { id: "sambupack", name: "삼부팩", method: "web", methodLabel: "앱·웹" },
+  { id: "sambupack", name: "삼부팩", method: "web", methodLabel: "앱·웹", link: "https://sbpack.kr/s?u=961" },
   { id: "athome045", name: "엣홈045", method: "naver", methodLabel: "네이버 결제" },
   { id: "internet-etc", name: "인터넷 기타", method: "unknown", methodLabel: "발주처 확인 필요" },
   { id: "coupang", name: "쿠팡", method: "web", methodLabel: "앱·웹", link: "https://www.coupang.com" },
