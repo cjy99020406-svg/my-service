@@ -39,12 +39,30 @@ async function ensureSchema(sql: Sql) {
     )
   `;
   await sql`alter table public.item_prices enable row level security`;
+  // 변동 단가: 시세에 따라 바뀌는 품목 표시. 단가 없이 표시만 할 수 있게 price는 비워둘 수 있다.
+  await sql`alter table public.item_prices add column if not exists variable boolean not null default false`;
+  await sql`alter table public.item_prices alter column price drop not null`;
+}
+
+export type PriceRow = { item_id: string; price: number | null; variable: boolean };
+
+export async function loadPriceRows(): Promise<PriceRow[]> {
+  const sql = await db();
+  return sql<PriceRow[]>`select item_id, price, variable from public.item_prices`;
 }
 
 export async function loadPrices(): Promise<Record<string, number>> {
-  const sql = await db();
-  const rows = await sql<{ item_id: string; price: number }[]>`select item_id, price from public.item_prices`;
-  return Object.fromEntries(rows.map((r) => [r.item_id, r.price]));
+  const rows = await loadPriceRows();
+  return Object.fromEntries(rows.filter((r) => r.price !== null).map((r) => [r.item_id, r.price as number]));
+}
+
+// 화면에 보낼 형태: { prices: {id: 원}, variable: [id...] }
+export async function loadPriceInfo() {
+  const rows = await loadPriceRows();
+  return {
+    prices: Object.fromEntries(rows.filter((r) => r.price !== null).map((r) => [r.item_id, r.price])),
+    variable: rows.filter((r) => r.variable).map((r) => r.item_id),
+  };
 }
 
 export async function db(): Promise<Sql> {

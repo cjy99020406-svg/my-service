@@ -11,6 +11,8 @@ function normalize(t: string) {
 export default function PricesApp() {
   const [saved, setSaved] = useState<PriceMap | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({}); // 바꾼 칸만 (itemId → 입력 문자열)
+  const [savedVariable, setSavedVariable] = useState<Set<string>>(new Set());
+  const [draftVariable, setDraftVariable] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState("");
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -23,6 +25,7 @@ export default function PricesApp() {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.error ?? "단가를 불러오지 못했어요.");
         setSaved(d.prices ?? {});
+        setSavedVariable(new Set(d.variable ?? []));
       })
       .catch((e) => setLoadError(e instanceof Error ? e.message : "단가를 불러오지 못했어요."));
   }, []);
@@ -39,7 +42,10 @@ export default function PricesApp() {
     }
     if ((saved?.[id] ?? null) !== next) changes[id] = next;
   }
-  const changeCount = Object.keys(changes).length;
+  const variableChanges: Record<string, boolean> = {};
+  for (const [id, v] of Object.entries(draftVariable)) if (savedVariable.has(id) !== v) variableChanges[id] = v;
+  const isVariable = (id: string) => draftVariable[id] ?? savedVariable.has(id);
+  const changeCount = new Set([...Object.keys(changes), ...Object.keys(variableChanges)]).size;
 
   const save = async () => {
     if (changeCount === 0 || saving) return;
@@ -49,13 +55,15 @@ export default function PricesApp() {
       const res = await fetch("/api/prices", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prices: changes }),
+        body: JSON.stringify({ prices: changes, variable: variableChanges }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error ?? "저장하지 못했어요.");
       setSaved(d.prices ?? {});
+      setSavedVariable(new Set(d.variable ?? []));
       setDraft({});
-      setStatus({ ok: true, text: `단가 ${changeCount}개를 저장했어요.` });
+      setDraftVariable({});
+      setStatus({ ok: true, text: `${changeCount}개 품목을 저장했어요.` });
     } catch (e) {
       setStatus({ ok: false, text: e instanceof Error ? e.message : "저장하지 못했어요." });
     } finally {
@@ -76,6 +84,7 @@ export default function PricesApp() {
           <h1 className="text-2xl font-bold">단가</h1>
           <p className="mt-1 text-sm text-muted break-keep">
             품목 1개(발주 단위)당 가격이에요. 세 지점이 같이 써요. 발주 완료할 때의 단가가 기록에 함께 남아요.
+            시세에 따라 바뀌는 품목은 &lsquo;변동&rsquo;을 켜 두면 발주할 때 그날 단가를 넣을 수 있어요.
           </p>
           {saved && (
             <p className="mt-2 text-sm tabular-nums">
@@ -128,31 +137,48 @@ export default function PricesApp() {
                     <h2 className="px-4 py-3 font-bold border-b border-line">{g.title}</h2>
                     <ul className="divide-y divide-line">
                       {items.map((it) => {
-                        const changed = it.id in changes;
+                        const changed = it.id in changes || it.id in variableChanges;
+                        const vari = isVariable(it.id);
                         return (
                           <li key={it.id} className="px-4 py-2 flex items-center justify-between gap-3">
                             <div className="min-w-0">
                               <p className={`break-keep ${changed ? "font-semibold" : ""}`}>{it.name}</p>
                               <p className="text-xs text-muted">{vendorName(it.vendor)}</p>
                             </div>
-                            <label className="flex items-center gap-1.5 shrink-0">
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                aria-label={`${it.name} 단가`}
-                                value={valueOf(it.id)}
-                                placeholder="미입력"
-                                onFocus={(e) => e.currentTarget.select()}
-                                onChange={(e) => {
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                aria-pressed={vari}
+                                aria-label={`${it.name} 변동 단가`}
+                                onClick={() => {
                                   setStatus(null);
-                                  setDraft((d) => ({ ...d, [it.id]: e.target.value }));
+                                  setDraftVariable((d) => ({ ...d, [it.id]: !vari }));
                                 }}
-                                className={`w-28 h-11 border rounded-[var(--radius)] bg-surface px-3 text-right text-base tabular-nums focus:outline-none focus:ring-2 focus:ring-accent ${
-                                  changed ? "border-accent" : "border-line"
+                                className={`h-9 rounded-full border px-2.5 text-xs font-semibold ${
+                                  vari ? "bg-ink text-surface border-ink" : "border-line text-muted"
                                 }`}
-                              />
-                              <span className="text-sm text-muted">원</span>
-                            </label>
+                              >
+                                변동
+                              </button>
+                              <label className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  aria-label={`${it.name} 단가`}
+                                  value={valueOf(it.id)}
+                                  placeholder="미입력"
+                                  onFocus={(e) => e.currentTarget.select()}
+                                  onChange={(e) => {
+                                    setStatus(null);
+                                    setDraft((d) => ({ ...d, [it.id]: e.target.value }));
+                                  }}
+                                  className={`w-24 h-11 border rounded-[var(--radius)] bg-surface px-3 text-right text-base tabular-nums focus:outline-none focus:ring-2 focus:ring-accent ${
+                                    changed ? "border-accent" : "border-line"
+                                  }`}
+                                />
+                                <span className="text-sm text-muted">원</span>
+                              </label>
+                            </div>
                           </li>
                         );
                       })}
@@ -177,7 +203,7 @@ export default function PricesApp() {
               : status
                 ? status.text
                 : changeCount > 0
-                  ? `바꾼 단가 ${changeCount}개`
+                  ? `바꾼 품목 ${changeCount}개`
                   : "바꾼 단가가 없어요"}
           </p>
           <button

@@ -21,10 +21,11 @@ import {
 
 
 
-type Saved = { branch: Branch; qty: Record<string, number> };
+// price: 변동 단가 품목에 이번 발주용으로 넣은 단가
+type Saved = { branch: Branch; qty: Record<string, number>; price?: Record<string, number> };
 
 function loadSaved(): Saved {
-  const empty: Saved = { branch: "마곡점", qty: {} };
+  const empty: Saved = { branch: "마곡점", qty: {}, price: {} };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return empty;
@@ -32,6 +33,7 @@ function loadSaved(): Saved {
     return {
       branch: saved.branch && BRANCHES.includes(saved.branch) ? saved.branch : empty.branch,
       qty: saved.qty && typeof saved.qty === "object" ? saved.qty : {},
+      price: saved.price && typeof saved.price === "object" ? saved.price : {},
     };
   } catch {
     return empty;
@@ -113,13 +115,29 @@ export default function OrderApp() {
   const [initial] = useState(loadSaved);
   const [branch, setBranch] = useState<Branch>(initial.branch);
   const [qty, setQty] = useState<Record<string, number>>(initial.qty);
+  const [priceOverride, setPriceOverride] = useState<Record<string, number>>(initial.price ?? {});
   const [now, setNow] = useState<Date>(() => new Date());
   const [dayOverride, setDayOverride] = useState<number | null>(null);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [copied, setCopied] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [onlyEntered, setOnlyEntered] = useState(false);
-  const prices = usePrices();
+  const { prices: savedPrices, variable } = usePrices();
+  // 예상 금액에 쓰는 단가: 변동 단가 품목은 이번에 넣은 값 우선
+  const prices = useMemo(() => {
+    const p = { ...savedPrices };
+    for (const [id, v] of Object.entries(priceOverride)) if (variable.has(id)) p[id] = v;
+    return p;
+  }, [savedPrices, variable, priceOverride]);
+  const setItemPrice = (id: string, text: string) => {
+    const t = text.replace(/[^\d]/g, "");
+    setPriceOverride((prev) => {
+      const next = { ...prev };
+      if (t === "") delete next[id];
+      else next[id] = Math.min(Number(t), 100_000_000);
+      return next;
+    });
+  };
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -132,11 +150,11 @@ export default function OrderApp() {
   // 바뀔 때마다 저장
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ branch, qty } satisfies Saved));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ branch, qty, price: priceOverride } satisfies Saved));
     } catch {
       // 무시
     }
-  }, [branch, qty]);
+  }, [branch, qty, priceOverride]);
 
   const realDay = now.getDay();
   const day = dayOverride ?? realDay;
@@ -170,7 +188,10 @@ export default function OrderApp() {
 
   const reset = () => {
     if (entered.length === 0) return;
-    if (confirm("입력한 수량을 모두 지울까요?")) setQty({});
+    if (confirm("입력한 수량을 모두 지울까요?")) {
+      setQty({});
+      setPriceOverride({});
+    }
   };
 
   // Phase 2: 발주 완료 → 서버에 기록 저장
@@ -183,11 +204,19 @@ export default function OrderApp() {
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ branch, orderDate: toIsoDate(orderDate), qty }),
+        body: JSON.stringify({
+          branch,
+          orderDate: toIsoDate(orderDate),
+          qty,
+          prices: Object.fromEntries(
+            Object.entries(priceOverride).filter(([id]) => variable.has(id) && (qty[id] ?? 0) > 0),
+          ),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? "저장하지 못했어요.");
       setQty({});
+      setPriceOverride({});
       setSaveMsg({ ok: true, text: `${branch} ${formatDate(orderDate)} 발주를 저장했어요.` });
     } catch (e) {
       setSaveMsg({
@@ -404,6 +433,10 @@ export default function OrderApp() {
                 onToggle={() => setOpenGroups((o) => ({ ...o, [g.id]: !isOpen(g) }))}
                 qty={qty}
                 setItemQty={setItemQty}
+                variable={variable}
+                savedPrices={savedPrices}
+                priceOverride={priceOverride}
+                setItemPrice={setItemPrice}
                 day={day}
                 filter={filtering ? matches : undefined}
               />
@@ -562,6 +595,10 @@ function GroupBlock({
   setItemQty,
   day,
   filter,
+  variable,
+  savedPrices,
+  priceOverride,
+  setItemPrice,
 }: {
   group: Group;
   orderable: boolean;
@@ -571,6 +608,10 @@ function GroupBlock({
   setItemQty: (id: string, v: number) => void;
   day: number;
   filter?: (it: Item) => boolean;
+  variable: Set<string>;
+  savedPrices: Record<string, number>;
+  priceOverride: Record<string, number>;
+  setItemPrice: (id: string, text: string) => void;
 }) {
   const all = ITEMS.filter((it) => it.group === group.id);
   const items = filter ? all.filter(filter) : all;
@@ -615,6 +656,10 @@ function GroupBlock({
                     value={qty[it.id] ?? 0}
                     onChange={(v) => setItemQty(it.id, v)}
                     d2Today={group.id === "sikbom" && day === 3}
+                    variable={variable.has(it.id)}
+                    lastPrice={savedPrices[it.id]}
+                    price={priceOverride[it.id]}
+                    onPriceChange={(t) => setItemPrice(it.id, t)}
                   />
                 ))}
               </ul>
@@ -631,62 +676,91 @@ function QtyRow({
   value,
   onChange,
   d2Today,
+  variable,
+  lastPrice,
+  price,
+  onPriceChange,
 }: {
   item: Item;
   value: number;
   onChange: (v: number) => void;
   d2Today: boolean;
+  variable: boolean;
+  lastPrice?: number;
+  price?: number;
+  onPriceChange: (text: string) => void;
 }) {
   return (
-    <li className="px-4 py-2 flex items-center justify-between gap-3">
-      <div className="min-w-0">
-        <p className={`break-keep ${value > 0 ? "font-semibold" : ""}`}>
-          {item.name}
-          {item.d2 && (
-            <span
-              className={`ml-2 text-xs border rounded px-1.5 py-0.5 align-middle ${
-                d2Today ? "border-accent text-accent font-semibold" : "border-line text-muted"
-              }`}
-            >
-              D-2
-            </span>
-          )}
-        </p>
-        {item.note && <p className="text-xs text-muted break-keep">{item.note}</p>}
+    <li className="px-4 py-2">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className={`break-keep ${value > 0 ? "font-semibold" : ""}`}>
+            {item.name}
+            {item.d2 && (
+              <span
+                className={`ml-2 text-xs border rounded px-1.5 py-0.5 align-middle ${
+                  d2Today ? "border-accent text-accent font-semibold" : "border-line text-muted"
+                }`}
+              >
+                D-2
+              </span>
+            )}
+            {variable && (
+              <span className="ml-2 text-xs border border-line text-muted rounded px-1.5 py-0.5 align-middle">변동</span>
+            )}
+          </p>
+          {item.note && <p className="text-xs text-muted break-keep">{item.note}</p>}
+        </div>
+        <div className="flex items-center shrink-0">
+          <button
+            type="button"
+            aria-label={`${item.name} 하나 빼기`}
+            onClick={() => onChange(value - 1)}
+            disabled={value === 0}
+            className="w-11 h-11 border border-line rounded-l-[var(--radius)] text-xl disabled:opacity-40 active:bg-bg"
+          >
+            −
+          </button>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            aria-label={`${item.name} 수량`}
+            value={value === 0 ? "" : value}
+            placeholder="0"
+            onChange={(e) => onChange(Number(e.target.value))}
+            onFocus={(e) => e.currentTarget.select()}
+            enterKeyHint="done"
+            className={`w-14 h-11 text-base border-y border-line text-center tabular-nums bg-surface focus:outline-none focus:ring-2 focus:ring-accent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${
+              value > 0 ? "text-accent font-bold" : ""
+            }`}
+          />
+          <button
+            type="button"
+            aria-label={`${item.name} 하나 더하기`}
+            onClick={() => onChange(value + 1)}
+            className="w-11 h-11 border border-line rounded-r-[var(--radius)] text-xl active:bg-bg"
+          >
+            +
+          </button>
+        </div>
       </div>
-      <div className="flex items-center shrink-0">
-        <button
-          type="button"
-          aria-label={`${item.name} 하나 빼기`}
-          onClick={() => onChange(value - 1)}
-          disabled={value === 0}
-          className="w-11 h-11 border border-line rounded-l-[var(--radius)] text-xl disabled:opacity-40 active:bg-bg"
-        >
-          −
-        </button>
-        <input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          aria-label={`${item.name} 수량`}
-          value={value === 0 ? "" : value}
-          placeholder="0"
-          onChange={(e) => onChange(Number(e.target.value))}
-          onFocus={(e) => e.currentTarget.select()}
-          enterKeyHint="done"
-          className={`w-14 h-11 text-base border-y border-line text-center tabular-nums bg-surface focus:outline-none focus:ring-2 focus:ring-accent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${
-            value > 0 ? "text-accent font-bold" : ""
-          }`}
-        />
-        <button
-          type="button"
-          aria-label={`${item.name} 하나 더하기`}
-          onClick={() => onChange(value + 1)}
-          className="w-11 h-11 border border-line rounded-r-[var(--radius)] text-xl active:bg-bg"
-        >
-          +
-        </button>
-      </div>
+      {variable && value > 0 && (
+        <label className="mt-2 flex items-center justify-end gap-2 text-sm">
+          <span className="text-muted">오늘 단가</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label={`${item.name} 오늘 단가`}
+            value={price === undefined ? "" : price.toLocaleString("ko-KR")}
+            placeholder={lastPrice !== undefined ? `지난 ${lastPrice.toLocaleString("ko-KR")}` : "단가 입력"}
+            onChange={(e) => onPriceChange(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            className="w-36 h-11 border border-line rounded-[var(--radius)] bg-surface px-3 text-right text-base tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
+          />
+          <span className="text-muted">원</span>
+        </label>
+      )}
     </li>
   );
 }

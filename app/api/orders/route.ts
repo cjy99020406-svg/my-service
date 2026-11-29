@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { db, loadPrices } from "../../lib/db";
-import { BRANCHES, ITEMS, type Branch, type OrderLine, type OrderRecord } from "../../app/data";
+import { db, loadPriceRows } from "../../lib/db";
+import { BRANCHES, ITEMS, MAX_PRICE, type Branch, type OrderLine, type OrderRecord } from "../../app/data";
 
 // 발주 기록 API (service-prd.md Phase 2)
 // GET  /api/orders?branch=마곡점  → 최근 기록 목록 (branch 생략 시 전체)
-// POST /api/orders { branch, orderDate, qty: { [itemId]: number } } → 저장
+// POST /api/orders { branch, orderDate, qty: { [itemId]: number }, prices?: { [itemId]: 원 } } → 저장
+//      prices는 변동 단가 품목에만 적용 (발주할 때 넣은 그날 단가). 그 값이 다음 발주의 기본 단가가 된다.
 
 export const dynamic = "force-dynamic";
 
@@ -55,15 +56,20 @@ export async function POST(req: Request) {
     return fail("요청 형식이 올바르지 않아요.");
   }
   const { branch, orderDate, qty } = body;
+  const priceIn = (body as { prices?: unknown }).prices;
   if (typeof branch !== "string" || !BRANCHES.includes(branch as Branch)) return fail("지점을 골라 주세요.");
   if (typeof orderDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(orderDate) || isNaN(Date.parse(orderDate)))
     return fail("발주 날짜가 올바르지 않아요.");
   if (!qty || typeof qty !== "object" || Array.isArray(qty)) return fail("수량 정보가 없어요.");
 
   // 품목 이름·발주처는 서버의 품목 목록 기준으로 다시 채운다
-  let prices: Record<string, number>;
+  const prices: Record<string, number> = {};
+  const variable = new Set<string>();
   try {
-    prices = await loadPrices();
+    for (const r of await loadPriceRows()) {
+      if (r.price !== null) prices[r.item_id] = r.price;
+      if (r.variable) variable.add(r.item_id);
+    }
   } catch (e) {
     console.error(e);
     return fail("저장하지 못했어요. 잠시 후 다시 시도해 주세요.", 500);
@@ -74,17 +80,30 @@ export async function POST(req: Request) {
     const n = typeof raw === "number" ? Math.floor(raw) : NaN;
     if (!it || !(n >= 1 && n <= 999)) continue;
     const line: OrderLine = { id, name: it.name, vendor: it.vendor, qty: n };
-    if (prices[id] !== undefined) line.price = prices[id]; // 저장 시점 단가를 함께 남긴다
+    const override =
+      variable.has(id) && priceIn && typeof priceIn === "object" ? (priceIn as Record<string, unknown>)[id] : undefined;
+    if (typeof override === "number" && Number.isInteger(override) && override >= 0 && override <= MAX_PRICE) {
+      line.price = override; // 변동 단가: 이번 발주 때 넣은 값
+    } else if (prices[id] !== undefined) {
+      line.price = prices[id]; // 저장 시점 단가를 함께 남긴다
+    }
     items.push(line);
   }
+  // 변동 단가 품목은 이번에 쓴 단가를 다음 발주의 기본값으로 남긴다
+  const lastPrices = items.filter((l) => variable.has(l.id) && l.price !== undefined && l.price !== prices[l.id]);
   if (items.length === 0) return fail("수량을 넣은 품목이 없어요.");
 
   try {
     const sql = await db();
-    const [row] = await sql<Row[]>`
-      insert into public.orders (branch, order_date, items)
-      values (${branch}, ${orderDate}, ${sql.json(items)})
-      returning id, branch, to_char(order_date, 'YYYY-MM-DD') as order_date, items, created_at`;
+    const [row] = await sql.begin(async (tx) => {
+      for (const l of lastPrices) {
+        await tx`update public.item_prices set price = ${l.price!}, updated_at = now() where item_id = ${l.id}`;
+      }
+      return tx<Row[]>`
+        insert into public.orders (branch, order_date, items)
+        values (${branch}, ${orderDate}, ${tx.json(items)})
+        returning id, branch, to_char(order_date, 'YYYY-MM-DD') as order_date, items, created_at`;
+    });
     return NextResponse.json({ order: toRecord(row) }, { status: 201 });
   } catch (e) {
     console.error(e);

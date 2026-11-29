@@ -37,7 +37,56 @@ export default function HistoryApp() {
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const [reload, setReload] = useState(0);
-  const prices = usePrices();
+  const { prices, variable } = usePrices();
+  // 단가 고치기 (거래명세서 받은 뒤 실제 금액으로)
+  const [editId, setEditId] = useState<number | null>(null);
+  const [editDraft, setEditDraft] = useState<Record<string, string>>({});
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const startEdit = (o: OrderRecord) => {
+    setEditId(o.id);
+    setEditError(null);
+    setEditDraft(
+      Object.fromEntries(
+        o.items.map((l) => {
+          const p = l.price ?? prices[l.id];
+          return [l.id, p === undefined ? "" : p.toLocaleString("ko-KR")];
+        }),
+      ),
+    );
+  };
+
+  const saveEdit = async (o: OrderRecord) => {
+    const changes: Record<string, number | null> = {};
+    for (const l of o.items) {
+      const t = (editDraft[l.id] ?? "").replace(/[^\d]/g, "");
+      const next = t === "" ? null : Number(t);
+      const cur = l.price ?? null;
+      if (next !== cur && !(next === null && cur === null)) changes[l.id] = next;
+    }
+    if (Object.keys(changes).length === 0) {
+      setEditId(null);
+      return;
+    }
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      const res = await fetch(`/api/orders/${o.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prices: changes }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error ?? "단가를 고치지 못했어요.");
+      setOrders((list) => list?.map((x) => (x.id === o.id ? (d.order as OrderRecord) : x)) ?? null);
+      setEditId(null);
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : "단가를 고치지 못했어요.");
+    } finally {
+      setEditSaving(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -148,6 +197,7 @@ export default function HistoryApp() {
           <ul className="flex flex-col gap-3">
             {orders.map((o) => {
               const open = openId === o.id;
+              const editing = editId === o.id;
               const vendors = VENDORS.map((v) => ({
                 vendor: v,
                 lines: o.items.filter((it) => it.vendor === v.id),
@@ -187,25 +237,102 @@ export default function HistoryApp() {
                         <div key={vendor.id} className="py-2">
                           <p className="text-sm text-muted">{vendor.name}</p>
                           <ul className="mt-1 divide-y divide-line">
-                            {lines.map((l) => (
-                              <li key={l.id} className="py-1.5 flex justify-between gap-3 text-sm">
-                                <span>{l.name}</span>
-                                <span className="tabular-nums font-semibold">{l.qty}</span>
-                              </li>
-                            ))}
+                            {lines.map((l) => {
+                              const p = l.price ?? prices[l.id];
+                              return (
+                                <li key={l.id} className="py-2 flex items-center justify-between gap-3 text-sm">
+                                  <span className="min-w-0 break-keep">
+                                    {l.name}
+                                    {variable.has(l.id) && (
+                                      <span className="ml-1.5 text-xs border border-line text-muted rounded px-1 py-0.5">
+                                        변동
+                                      </span>
+                                    )}
+                                    <span className="block text-muted tabular-nums">× {l.qty}</span>
+                                  </span>
+                                  {editing ? (
+                                    <label className="flex items-center gap-1.5 shrink-0">
+                                      <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        aria-label={`${l.name} 단가`}
+                                        value={editDraft[l.id] ?? ""}
+                                        placeholder="단가"
+                                        onFocus={(e) => e.currentTarget.select()}
+                                        onChange={(e) => {
+                                          const t = e.target.value.replace(/[^\d]/g, "");
+                                          setEditDraft((d) => ({
+                                            ...d,
+                                            [l.id]: t === "" ? "" : Number(t).toLocaleString("ko-KR"),
+                                          }));
+                                        }}
+                                        className="w-28 h-11 border border-line rounded-[var(--radius)] bg-surface px-3 text-right text-base tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
+                                      />
+                                      <span className="text-muted">원</span>
+                                    </label>
+                                  ) : (
+                                    <span className="text-right tabular-nums shrink-0">
+                                      {p === undefined ? (
+                                        <span className="text-muted">단가 없음</span>
+                                      ) : (
+                                        <>
+                                          <span className="font-semibold">{won(p * l.qty)}</span>
+                                          <span className="block text-muted">@{p.toLocaleString("ko-KR")}</span>
+                                        </>
+                                      )}
+                                    </span>
+                                  )}
+                                </li>
+                              );
+                            })}
                           </ul>
                         </div>
                       ))}
-                      <div className="mt-3 flex items-center justify-between gap-3">
-                        <span className="text-sm text-muted">{formatTime(o.createdAt)}</span>
-                        <button
-                          type="button"
-                          onClick={() => reorder(o)}
-                          className="bg-accent text-on-accent rounded-[var(--radius)] px-4 py-2.5 text-sm font-semibold"
-                        >
-                          다시 담기
-                        </button>
-                      </div>
+                      {editing ? (
+                        <div className="mt-3">
+                          {editError && <p className="mb-2 text-sm text-accent font-semibold">{editError}</p>}
+                          <p className="mb-3 text-sm text-muted break-keep">
+                            거래명세서의 실제 단가로 고쳐 주세요. 비용 화면에도 고친 금액이 반영돼요.
+                          </p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditId(null)}
+                              className="h-11 border border-line rounded-[var(--radius)] text-sm font-semibold"
+                            >
+                              취소
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => saveEdit(o)}
+                              disabled={editSaving}
+                              className="h-11 bg-accent text-on-accent rounded-[var(--radius)] text-sm font-semibold disabled:opacity-60"
+                            >
+                              {editSaving ? "저장하는 중…" : "단가 저장"}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-3 flex items-center justify-between gap-2">
+                          <span className="text-sm text-muted">{formatTime(o.createdAt)}</span>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => startEdit(o)}
+                              className="border border-line rounded-[var(--radius)] px-3 py-2.5 text-sm font-semibold"
+                            >
+                              단가 고치기
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => reorder(o)}
+                              className="bg-accent text-on-accent rounded-[var(--radius)] px-4 py-2.5 text-sm font-semibold"
+                            >
+                              다시 담기
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </li>
