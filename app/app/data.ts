@@ -182,3 +182,18 @@ export const ITEMS: Item[] = [
   // 식용유
   ...list("oil", "oil", undefined, ["식용유"]),
 ];
+
+// ---------- Phase 2: 발주 기록 ----------
+
+export type OrderLine = { id: string; name: string; vendor: string; qty: number };
+
+export type OrderRecord = {
+  id: number;
+  branch: Branch;
+  orderDate: string; // YYYY-MM-DD
+  items: OrderLine[];
+  createdAt: string;
+};
+
+// 입력 중 수량을 저장하는 이 기기(localStorage) 키. 기록 화면의 "다시 담기"도 이 키에 쓴다.
+export const STORAGE_KEY = "wooki-order-v1";

@@ -7,13 +7,14 @@ import {
   DAY_NAMES,
   GROUPS,
   ITEMS,
+  STORAGE_KEY,
   VENDORS,
   type Branch,
   type Group,
   type Item,
 } from "./data";
 
-const STORAGE_KEY = "wooki-order-v1";
+
 
 type Saved = { branch: Branch; qty: Record<string, number> };
 
@@ -42,6 +43,11 @@ function addDays(d: Date, n: number) {
   const x = new Date(d);
   x.setDate(x.getDate() + n);
   return x;
+}
+
+function toIsoDate(d: Date) {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 function formatDate(d: Date) {
@@ -108,6 +114,8 @@ export default function OrderApp() {
   const [copied, setCopied] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [onlyEntered, setOnlyEntered] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // 1분마다 현재 시각 갱신 (마감 남은 시간)
   useEffect(() => {
@@ -157,6 +165,32 @@ export default function OrderApp() {
     if (confirm("입력한 수량을 모두 지울까요?")) setQty({});
   };
 
+  // Phase 2: 발주 완료 → 서버에 기록 저장
+  const completeOrder = async () => {
+    if (entered.length === 0 || saving) return;
+    if (!confirm(`${branch} ${formatDate(orderDate)} 발주를 기록으로 저장할까요?\n저장하면 입력 칸은 비워져요.`)) return;
+    setSaving(true);
+    setSaveMsg(null);
+    try {
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ branch, orderDate: toIsoDate(orderDate), qty }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "저장하지 못했어요.");
+      setQty({});
+      setSaveMsg({ ok: true, text: `${branch} ${formatDate(orderDate)} 발주를 저장했어요.` });
+    } catch (e) {
+      setSaveMsg({
+        ok: false,
+        text: `${e instanceof Error ? e.message : "저장하지 못했어요."} 입력한 수량은 그대로 있어요.`,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleCopy = async (vendorId: string, text: string) => {
     const ok = await copyText(text);
     if (ok) {
@@ -182,14 +216,22 @@ export default function OrderApp() {
           <Link href="/" className="font-bold">
             우기파스타 통합발주
           </Link>
-          <button
-            type="button"
-            onClick={reset}
-            className="text-sm text-muted border border-line rounded-[var(--radius)] px-3 py-1.5 disabled:opacity-40"
-            disabled={entered.length === 0}
-          >
-            초기화
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/app/history"
+              className="text-sm font-semibold border border-line rounded-[var(--radius)] px-3 py-1.5"
+            >
+              발주 기록
+            </Link>
+            <button
+              type="button"
+              onClick={reset}
+              className="text-sm text-muted border border-line rounded-[var(--radius)] px-3 py-1.5 disabled:opacity-40"
+              disabled={entered.length === 0}
+            >
+              초기화
+            </button>
+          </div>
         </div>
       </header>
 
@@ -375,6 +417,21 @@ export default function OrderApp() {
         {/* 4·5. 발주처별 정리 + 문자 */}
         <section id="summary" className="scroll-mt-4">
           <h2 className="text-2xl font-bold">발주처별 정리</h2>
+          {saveMsg && (
+            <div
+              role="status"
+              className={`mt-4 rounded-[var(--radius)] border px-4 py-3 text-sm break-keep ${
+                saveMsg.ok ? "border-ink bg-surface" : "border-accent text-accent font-semibold"
+              }`}
+            >
+              {saveMsg.text}
+              {saveMsg.ok && (
+                <Link href="/app/history" className="ml-2 font-semibold underline underline-offset-2">
+                  기록 보기
+                </Link>
+              )}
+            </div>
+          )}
           {byVendor.length === 0 ? (
             <div className="mt-4 bg-surface border border-line rounded-[var(--radius)] p-6">
               <p className="font-semibold">아직 입력한 수량이 없어요</p>
@@ -436,6 +493,19 @@ export default function OrderApp() {
                   </div>
                 );
               })}
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={completeOrder}
+                  disabled={saving}
+                  className="w-full h-12 bg-ink text-surface rounded-[var(--radius)] font-semibold disabled:opacity-60"
+                >
+                  {saving ? "저장하는 중…" : "발주 완료 · 기록 저장"}
+                </button>
+                <p className="mt-2 text-sm text-muted break-keep">
+                  각 발주처에 주문을 넣은 뒤 눌러 주세요. 지점별 기록에 남고 입력 칸은 비워져요.
+                </p>
+              </div>
             </div>
           )}
         </section>
