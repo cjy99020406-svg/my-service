@@ -32,6 +32,10 @@ function loadSaved(): Saved {
   }
 }
 
+function normalize(t: string) {
+  return t.replace(/\s+/g, "").toLowerCase();
+}
+
 // ---------- 날짜·마감 계산 ----------
 
 function addDays(d: Date, n: number) {
@@ -102,6 +106,8 @@ export default function OrderApp() {
   const [dayOverride, setDayOverride] = useState<number | null>(null);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [copied, setCopied] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [onlyEntered, setOnlyEntered] = useState(false);
 
   // 1분마다 현재 시각 갱신 (마감 남은 시간)
   useEffect(() => {
@@ -161,8 +167,15 @@ export default function OrderApp() {
 
   const isOpen = (g: Group) => openGroups[g.id] ?? g.days.includes(day);
 
+  // 검색 / 입력한 것만 보기
+  const q = normalize(search);
+  const filtering = q !== "" || onlyEntered;
+  const matches = (it: Item) =>
+    (q === "" || normalize(it.name).includes(q)) && (!onlyEntered || (qty[it.id] ?? 0) > 0);
+  const visibleGroups = filtering ? GROUPS.filter((g) => ITEMS.some((it) => it.group === g.id && matches(it))) : GROUPS;
+
   return (
-    <main className="flex-1 pb-28">
+    <main className="flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))]">
       {/* 상단 */}
       <header className="border-b border-line bg-surface">
         <div className="max-w-3xl mx-auto px-5 md:px-8 py-4 flex items-center justify-between gap-3">
@@ -292,17 +305,68 @@ export default function OrderApp() {
         <section>
           <h2 className="text-2xl font-bold">수량 입력</h2>
           <p className="mt-1 text-sm text-muted">필요한 품목에만 숫자를 넣어요. 지금 이 기기에 자동 저장돼요.</p>
+
+          {/* 검색 + 바로가기 (스크롤해도 위에 고정) */}
+          <div className="sticky top-0 z-10 -mx-5 md:-mx-8 px-5 md:px-8 pt-3 pb-2 bg-bg border-b border-line">
+            <div className="flex gap-2">
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="품목 검색 (예: 우삼겹)"
+                aria-label="품목 검색"
+                className="flex-1 min-w-0 h-11 border border-line rounded-[var(--radius)] bg-surface px-3 text-base focus:outline-none focus:ring-2 focus:ring-accent"
+              />
+              <button
+                type="button"
+                onClick={() => setOnlyEntered((v) => !v)}
+                aria-pressed={onlyEntered}
+                className={`h-11 shrink-0 rounded-[var(--radius)] border px-3 text-sm font-semibold ${
+                  onlyEntered ? "bg-accent text-on-accent border-accent" : "bg-surface border-line"
+                }`}
+              >
+                입력한 것만
+              </button>
+            </div>
+            <nav aria-label="발주 묶음 바로가기" className="mt-2 -mx-5 px-5 flex gap-2 overflow-x-auto [scrollbar-width:none]">
+              {visibleGroups.map((g) => {
+                const today = g.days.includes(day);
+                return (
+                  <a
+                    key={g.id}
+                    href={`#group-${g.id}`}
+                    onClick={() => setOpenGroups((o) => ({ ...o, [g.id]: true }))}
+                    className={`shrink-0 h-9 inline-flex items-center rounded-full border px-3 text-sm ${
+                      today ? "border-ink text-ink font-semibold" : "border-line text-muted"
+                    }`}
+                  >
+                    {g.title}
+                  </a>
+                );
+              })}
+            </nav>
+          </div>
+
           <div className="mt-4 flex flex-col gap-3">
-            {GROUPS.map((g) => (
+            {visibleGroups.length === 0 && (
+              <div className="bg-surface border border-line rounded-[var(--radius)] p-6">
+                <p className="font-semibold">{onlyEntered && q === "" ? "아직 입력한 품목이 없어요" : "찾는 품목이 없어요"}</p>
+                <p className="mt-1 text-sm text-muted">
+                  {onlyEntered ? "'입력한 것만'을 끄면 전체 품목이 보여요." : "이름 일부만 써도 찾아져요. 예: 우삼, 펩시"}
+                </p>
+              </div>
+            )}
+            {visibleGroups.map((g) => (
               <GroupBlock
                 key={g.id}
                 group={g}
                 orderable={g.days.includes(day)}
-                open={isOpen(g)}
+                open={filtering || isOpen(g)}
                 onToggle={() => setOpenGroups((o) => ({ ...o, [g.id]: !isOpen(g) }))}
                 qty={qty}
                 setItemQty={setItemQty}
                 day={day}
+                filter={filtering ? matches : undefined}
               />
             ))}
           </div>
@@ -331,13 +395,21 @@ export default function OrderApp() {
                         <pre className="mt-3 text-sm leading-relaxed whitespace-pre-wrap font-sans bg-bg border border-line rounded-[var(--radius)] p-4">
                           {sms}
                         </pre>
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(vendor.id, sms)}
-                          className="mt-3 w-full bg-accent text-on-accent rounded-[var(--radius)] px-5 py-3 font-semibold"
-                        >
-                          {copied === vendor.id ? "복사했어요" : "문자 내용 복사"}
-                        </button>
+                        <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
+                          <a
+                            href={`sms:?&body=${encodeURIComponent(sms)}`}
+                            className="h-12 inline-flex items-center justify-center bg-accent text-on-accent rounded-[var(--radius)] px-4 font-semibold"
+                          >
+                            문자 앱으로 보내기
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(vendor.id, sms)}
+                            className="h-12 border border-line rounded-[var(--radius)] px-4 text-sm font-semibold"
+                          >
+                            {copied === vendor.id ? "복사했어요" : "복사"}
+                          </button>
+                        </div>
                       </>
                     ) : (
                       <>
@@ -371,7 +443,7 @@ export default function OrderApp() {
 
       {/* 하단 고정 바 */}
       <div className="fixed bottom-0 inset-x-0 border-t border-line bg-surface">
-        <div className="max-w-3xl mx-auto px-5 md:px-8 py-3 flex items-center justify-between gap-3">
+        <div className="max-w-3xl mx-auto px-5 md:px-8 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
           <p className="text-sm text-muted tabular-nums">
             품목 <span className="text-ink font-semibold">{entered.length}</span>개 · 발주처{" "}
             <span className="text-ink font-semibold">{byVendor.length}</span>곳
@@ -396,6 +468,7 @@ function GroupBlock({
   qty,
   setItemQty,
   day,
+  filter,
 }: {
   group: Group;
   orderable: boolean;
@@ -404,23 +477,25 @@ function GroupBlock({
   qty: Record<string, number>;
   setItemQty: (id: string, v: number) => void;
   day: number;
+  filter?: (it: Item) => boolean;
 }) {
-  const items = ITEMS.filter((it) => it.group === group.id);
+  const all = ITEMS.filter((it) => it.group === group.id);
+  const items = filter ? all.filter(filter) : all;
   const zones: { zone: string | undefined; items: Item[] }[] = [];
   for (const it of items) {
     const last = zones[zones.length - 1];
     if (last && last.zone === it.zone) last.items.push(it);
     else zones.push({ zone: it.zone, items: [it] });
   }
-  const done = items.filter((it) => (qty[it.id] ?? 0) > 0).length;
+  const done = all.filter((it) => (qty[it.id] ?? 0) > 0).length;
 
   return (
-    <div id={`group-${group.id}`} className="bg-surface border border-line rounded-[var(--radius)] scroll-mt-4">
+    <div id={`group-${group.id}`} className="bg-surface border border-line rounded-[var(--radius)] scroll-mt-40">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left"
+        className="w-full px-4 py-3 min-h-14 flex items-center justify-between gap-3 text-left"
       >
         <div className="min-w-0">
           <p className="font-bold">
@@ -492,7 +567,7 @@ function QtyRow({
           aria-label={`${item.name} 하나 빼기`}
           onClick={() => onChange(value - 1)}
           disabled={value === 0}
-          className="w-10 h-10 border border-line rounded-l-[var(--radius)] text-lg disabled:opacity-40"
+          className="w-11 h-11 border border-line rounded-l-[var(--radius)] text-xl disabled:opacity-40 active:bg-bg"
         >
           −
         </button>
@@ -504,7 +579,9 @@ function QtyRow({
           value={value === 0 ? "" : value}
           placeholder="0"
           onChange={(e) => onChange(Number(e.target.value))}
-          className={`w-14 h-10 border-y border-line text-center tabular-nums bg-surface focus:outline-none focus:ring-2 focus:ring-accent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${
+          onFocus={(e) => e.currentTarget.select()}
+          enterKeyHint="done"
+          className={`w-14 h-11 text-base border-y border-line text-center tabular-nums bg-surface focus:outline-none focus:ring-2 focus:ring-accent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${
             value > 0 ? "text-accent font-bold" : ""
           }`}
         />
@@ -512,7 +589,7 @@ function QtyRow({
           type="button"
           aria-label={`${item.name} 하나 더하기`}
           onClick={() => onChange(value + 1)}
-          className="w-10 h-10 border border-line rounded-r-[var(--radius)] text-lg"
+          className="w-11 h-11 border border-line rounded-r-[var(--radius)] text-xl active:bg-bg"
         >
           +
         </button>
