@@ -39,7 +39,7 @@ function TodayPreview() {
   ];
   return (
     <div className="bg-surface border border-line rounded-[var(--radius)] p-5">
-      <p className="text-sm text-muted">수요일 · 1호점</p>
+      <p className="text-sm text-muted">수요일 · 마곡점</p>
       <p className="mt-1 font-bold">오늘 발주할 곳 4곳</p>
       <ul className="mt-4 divide-y divide-line">
         {rows.map((r) => (
@@ -93,7 +93,7 @@ function SmsPreview() {
     <div className="bg-surface border border-line rounded-[var(--radius)] p-5">
       <p className="text-sm text-muted">세륜미트커머스에 보낼 문자</p>
       <p className="mt-3 text-sm leading-relaxed whitespace-pre-line border border-line rounded-[var(--radius)] p-4 bg-bg">
-        {"안녕하세요, 우기파스타 1호점입니다.\n내일 입고로 발주 부탁드립니다.\n- 식용유 2통\n- 양고기 5kg\n감사합니다."}
+        {"안녕하세요, 우기파스타 마곡점입니다.\n내일 입고로 발주 부탁드립니다.\n- 식용유 2통\n- 양고기 5kg\n감사합니다."}
       </p>
       <p className="mt-3 text-sm font-semibold text-accent">복사하기</p>
     </div>
@@ -130,7 +130,7 @@ export default function Home() {
       {/* 상단 */}
       <header className="max-w-5xl mx-auto px-5 md:px-8 pt-6 flex items-center justify-between">
         <span className="font-bold">우기파스타 통합발주</span>
-        <span className="text-sm text-muted">3개 지점 점장님 전용</span>
+        <span className="text-sm text-muted">마곡 · 광진 · 서초점 점장님 전용</span>
       </header>
 
       {/* ① 헤드라인 */}
