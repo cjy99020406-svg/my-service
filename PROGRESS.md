@@ -16,6 +16,7 @@
 - 아이디어 한 줄: 우기파스타 3개 지점 점장님이 흩어진 9곳의 발주처를 한 화면에서 관리하고, 오늘 발주할 것과 마감을 자동으로 알려주는 통합 발주 도구
 - 서비스 이름: 우기파스타 통합발주
 - 배포 URL: https://my-service-xi-lime.vercel.app
+- 본 서비스: https://my-service-xi-lime.vercel.app/app (Phase 1·2 배포, 비밀번호 잠금 · DB Supabase)
 - 03b 핸드오프 요약: 우기파스타 통합발주 만드는 중이고 소개페이지 배포했어. 다음은 PRD
 
 ## 산출물 준비 상태 (복구 시 참고)
