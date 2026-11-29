@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BRANCHES, DAY_NAMES, STORAGE_KEY, VENDORS, type Branch, type OrderRecord } from "../data";
+import AppHeader from "../AppHeader";
+import { BRANCHES, DAY_NAMES, STORAGE_KEY, VENDORS, orderTotal, won, type Branch, type OrderRecord } from "../data";
+import { usePrices } from "../usePrices";
 
 type Filter = Branch | "전체";
 
@@ -35,6 +37,7 @@ export default function HistoryApp() {
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const [reload, setReload] = useState(0);
+  const prices = usePrices();
 
   useEffect(() => {
     let cancelled = false;
@@ -85,16 +88,7 @@ export default function HistoryApp() {
 
   return (
     <main className="flex-1 pb-16">
-      <header className="border-b border-line bg-surface">
-        <div className="max-w-3xl mx-auto px-5 md:px-8 py-4 flex items-center justify-between gap-3">
-          <Link href="/" className="font-bold">
-            우기파스타 통합발주
-          </Link>
-          <Link href="/app" className="text-sm font-semibold border border-line rounded-[var(--radius)] px-3 py-1.5">
-            ← 발주 입력
-          </Link>
-        </div>
-      </header>
+      <AppHeader />
 
       <div className="max-w-3xl mx-auto px-5 md:px-8 pt-8 flex flex-col gap-6">
         <div>
@@ -169,6 +163,17 @@ export default function HistoryApp() {
                     <div className="min-w-0">
                       <p className="font-bold">
                         {formatIsoDate(o.orderDate)} · {o.branch}
+                      </p>
+                      <p className="text-sm tabular-nums">
+                        {(() => {
+                          const { total, missing } = orderTotal(o.items, prices);
+                          return (
+                            <>
+                              <span className="font-semibold">{won(total)}</span>
+                              {missing > 0 && <span className="text-muted"> · 단가 없는 품목 {missing}개</span>}
+                            </>
+                          );
+                        })()}
                       </p>
                       <p className="text-sm text-muted break-keep">
                         품목 {o.items.length}개 · {vendors.map((x) => x.vendor.name.replace(/ \(.+\)$/, "")).join(", ")}

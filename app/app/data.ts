@@ -185,7 +185,8 @@ export const ITEMS: Item[] = [
 
 // ---------- Phase 2: 발주 기록 ----------
 
-export type OrderLine = { id: string; name: string; vendor: string; qty: number };
+// price: 저장 시점의 단가(원). 단가 기능 이전 기록이나 단가 미입력 품목은 없음.
+export type OrderLine = { id: string; name: string; vendor: string; qty: number; price?: number };
 
 export type OrderRecord = {
   id: number;
@@ -197,3 +198,25 @@ export type OrderRecord = {
 
 // 입력 중 수량을 저장하는 이 기기(localStorage) 키. 기록 화면의 "다시 담기"도 이 키에 쓴다.
 export const STORAGE_KEY = "wooki-order-v1";
+
+// ---------- Phase 3: 단가·비용 ----------
+
+export type PriceMap = Record<string, number>; // itemId → 단가(원)
+
+export const MAX_PRICE = 100_000_000;
+
+export function won(n: number) {
+  return `${Math.round(n).toLocaleString("ko-KR")}원`;
+}
+
+// 기록 한 건의 금액. 저장 시점 단가가 없으면 현재 단가로 계산하고, 그것도 없으면 빠진 품목으로 센다.
+export function orderTotal(items: OrderLine[], prices: PriceMap) {
+  let total = 0;
+  let missing = 0;
+  for (const l of items) {
+    const p = l.price ?? prices[l.id];
+    if (p === undefined) missing++;
+    else total += p * l.qty;
+  }
+  return { total, missing };
+}

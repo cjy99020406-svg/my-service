@@ -2,16 +2,21 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import AppHeader from "./AppHeader";
+import { usePrices } from "./usePrices";
 import {
   BRANCHES,
   DAY_NAMES,
   GROUPS,
   ITEMS,
   STORAGE_KEY,
+  orderTotal,
+  won,
   VENDORS,
   type Branch,
   type Group,
   type Item,
+  type OrderLine,
 } from "./data";
 
 
@@ -114,6 +119,7 @@ export default function OrderApp() {
   const [copied, setCopied] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [onlyEntered, setOnlyEntered] = useState(false);
+  const prices = usePrices();
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -156,7 +162,9 @@ export default function OrderApp() {
   const byVendor = useMemo(() => {
     return VENDORS.map((v) => ({
       vendor: v,
-      lines: entered.filter((it) => it.vendor === v.id).map((it) => ({ name: it.name, qty: qty[it.id] })),
+      lines: entered
+        .filter((it) => it.vendor === v.id)
+        .map((it) => ({ id: it.id, name: it.name, vendor: it.vendor, qty: qty[it.id] })),
     })).filter((x) => x.lines.length > 0);
   }, [entered, qty]);
 
@@ -211,29 +219,18 @@ export default function OrderApp() {
   return (
     <main className="flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))]">
       {/* 상단 */}
-      <header className="border-b border-line bg-surface">
-        <div className="max-w-3xl mx-auto px-5 md:px-8 py-4 flex items-center justify-between gap-3">
-          <Link href="/" className="font-bold">
-            우기파스타 통합발주
-          </Link>
-          <div className="flex items-center gap-2">
-            <Link
-              href="/app/history"
-              className="text-sm font-semibold border border-line rounded-[var(--radius)] px-3 py-1.5"
-            >
-              발주 기록
-            </Link>
-            <button
-              type="button"
-              onClick={reset}
-              className="text-sm text-muted border border-line rounded-[var(--radius)] px-3 py-1.5 disabled:opacity-40"
-              disabled={entered.length === 0}
-            >
-              초기화
-            </button>
-          </div>
-        </div>
-      </header>
+      <AppHeader
+        right={
+          <button
+            type="button"
+            onClick={reset}
+            className="text-sm text-muted border border-line rounded-[var(--radius)] px-3 py-1.5 disabled:opacity-40"
+            disabled={entered.length === 0}
+          >
+            초기화
+          </button>
+        }
+      />
 
       <div className="max-w-3xl mx-auto px-5 md:px-8 pt-8 flex flex-col gap-10">
         {/* 1. 지점 선택 */}
@@ -447,6 +444,7 @@ export default function OrderApp() {
                       <p className="font-bold">{vendor.name}</p>
                       <span className="text-sm text-muted">{vendor.methodLabel}</span>
                     </div>
+                    <CostLine lines={lines} prices={prices} />
                     {sms ? (
                       <>
                         <pre className="mt-3 text-sm leading-relaxed whitespace-pre-wrap font-sans bg-bg border border-line rounded-[var(--radius)] p-4">
@@ -494,6 +492,7 @@ export default function OrderApp() {
                 );
               })}
               <div className="mt-2">
+                <TotalLine lines={byVendor.flatMap((x) => x.lines)} prices={prices} />
                 <button
                   type="button"
                   onClick={completeOrder}
@@ -527,6 +526,30 @@ export default function OrderApp() {
         </div>
       </div>
     </main>
+  );
+}
+
+// 예상 금액 (단가가 있는 품목만 합산)
+function CostLine({ lines, prices }: { lines: { id: string; qty: number }[]; prices: Record<string, number> }) {
+  const { total, missing } = orderTotal(lines as OrderLine[], prices);
+  if (total === 0 && missing === lines.length) return null;
+  return (
+    <p className="mt-1 text-sm text-muted tabular-nums">
+      예상 <span className="text-ink font-semibold">{won(total)}</span>
+      {missing > 0 && ` · 단가 없는 품목 ${missing}개 제외`}
+    </p>
+  );
+}
+
+function TotalLine({ lines, prices }: { lines: { id: string; qty: number }[]; prices: Record<string, number> }) {
+  const { total, missing } = orderTotal(lines as OrderLine[], prices);
+  return (
+    <div className="mb-3 flex items-baseline justify-between gap-3">
+      <span className="text-sm text-muted">
+        예상 합계{missing > 0 && ` (단가 없는 품목 ${missing}개 제외)`}
+      </span>
+      <span className="text-2xl font-bold tabular-nums">{won(total)}</span>
+    </div>
   );
 }
 

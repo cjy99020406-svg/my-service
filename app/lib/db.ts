@@ -30,6 +30,21 @@ async function ensureSchema(sql: Sql) {
   `;
   await sql`alter table public.orders enable row level security`;
   await sql`create index if not exists orders_branch_date_idx on public.orders (branch, order_date desc)`;
+  // Phase 3: 품목 단가 (세 지점 공통)
+  await sql`
+    create table if not exists public.item_prices (
+      item_id text primary key,
+      price integer not null check (price >= 0),
+      updated_at timestamptz not null default now()
+    )
+  `;
+  await sql`alter table public.item_prices enable row level security`;
+}
+
+export async function loadPrices(): Promise<Record<string, number>> {
+  const sql = await db();
+  const rows = await sql<{ item_id: string; price: number }[]>`select item_id, price from public.item_prices`;
+  return Object.fromEntries(rows.map((r) => [r.item_id, r.price]));
 }
 
 export async function db(): Promise<Sql> {

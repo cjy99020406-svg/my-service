@@ -1,0 +1,196 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import AppHeader from "../AppHeader";
+import { GROUPS, ITEMS, MAX_PRICE, VENDORS, type PriceMap } from "../data";
+
+function normalize(t: string) {
+  return t.replace(/\s+/g, "").toLowerCase();
+}
+
+export default function PricesApp() {
+  const [saved, setSaved] = useState<PriceMap | null>(null);
+  const [draft, setDraft] = useState<Record<string, string>>({}); // 바꾼 칸만 (itemId → 입력 문자열)
+  const [search, setSearch] = useState("");
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/prices")
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error ?? "단가를 불러오지 못했어요.");
+        setSaved(d.prices ?? {});
+      })
+      .catch((e) => setLoadError(e instanceof Error ? e.message : "단가를 불러오지 못했어요."));
+  }, []);
+
+  // 실제로 값이 달라진 칸만 모은다
+  const changes: Record<string, number | null> = {};
+  let invalid = false;
+  for (const [id, text] of Object.entries(draft)) {
+    const t = text.replace(/[,\s원]/g, "");
+    const next = t === "" ? null : Number(t);
+    if (next !== null && !(Number.isInteger(next) && next >= 0 && next <= MAX_PRICE)) {
+      invalid = true;
+      continue;
+    }
+    if ((saved?.[id] ?? null) !== next) changes[id] = next;
+  }
+  const changeCount = Object.keys(changes).length;
+
+  const save = async () => {
+    if (changeCount === 0 || saving) return;
+    setSaving(true);
+    setStatus(null);
+    try {
+      const res = await fetch("/api/prices", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prices: changes }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error ?? "저장하지 못했어요.");
+      setSaved(d.prices ?? {});
+      setDraft({});
+      setStatus({ ok: true, text: `단가 ${changeCount}개를 저장했어요.` });
+    } catch (e) {
+      setStatus({ ok: false, text: e instanceof Error ? e.message : "저장하지 못했어요." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const q = normalize(search);
+  const vendorName = (id: string) => VENDORS.find((v) => v.id === id)?.name ?? id;
+  const valueOf = (id: string) => draft[id] ?? (saved?.[id] !== undefined ? String(saved[id]) : "");
+  const filled = saved ? ITEMS.filter((it) => saved[it.id] !== undefined).length : 0;
+
+  return (
+    <main className="flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))]">
+      <AppHeader />
+      <div className="max-w-3xl mx-auto px-5 md:px-8 pt-8 flex flex-col gap-6">
+        <div>
+          <h1 className="text-2xl font-bold">단가</h1>
+          <p className="mt-1 text-sm text-muted break-keep">
+            품목 1개(발주 단위)당 가격이에요. 세 지점이 같이 써요. 발주 완료할 때의 단가가 기록에 함께 남아요.
+          </p>
+          {saved && (
+            <p className="mt-2 text-sm tabular-nums">
+              입력한 단가 <span className="font-semibold">{filled}</span> / {ITEMS.length}개
+            </p>
+          )}
+        </div>
+
+        {loadError ? (
+          <div className="bg-surface border border-accent rounded-[var(--radius)] p-6">
+            <p className="font-semibold text-accent">{loadError}</p>
+            <p className="mt-1 text-sm text-muted">화면을 새로고침해 주세요.</p>
+          </div>
+        ) : saved === null ? (
+          <p className="text-sm text-muted">불러오는 중…</p>
+        ) : (
+          <>
+            <div className="sticky top-0 z-10 -mx-5 md:-mx-8 px-5 md:px-8 py-3 bg-bg border-b border-line flex gap-2">
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="품목 검색"
+                aria-label="품목 검색"
+                className="flex-1 min-w-0 h-11 border border-line rounded-[var(--radius)] bg-surface px-3 text-base focus:outline-none focus:ring-2 focus:ring-accent"
+              />
+              <button
+                type="button"
+                onClick={() => setOnlyMissing((v) => !v)}
+                aria-pressed={onlyMissing}
+                className={`h-11 shrink-0 rounded-[var(--radius)] border px-3 text-sm font-semibold ${
+                  onlyMissing ? "bg-accent text-on-accent border-accent" : "bg-surface border-line"
+                }`}
+              >
+                미입력만
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              {GROUPS.map((g) => {
+                const items = ITEMS.filter(
+                  (it) =>
+                    it.group === g.id &&
+                    (q === "" || normalize(it.name).includes(q)) &&
+                    (!onlyMissing || saved[it.id] === undefined),
+                );
+                if (items.length === 0) return null;
+                return (
+                  <section key={g.id} className="bg-surface border border-line rounded-[var(--radius)]">
+                    <h2 className="px-4 py-3 font-bold border-b border-line">{g.title}</h2>
+                    <ul className="divide-y divide-line">
+                      {items.map((it) => {
+                        const changed = it.id in changes;
+                        return (
+                          <li key={it.id} className="px-4 py-2 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className={`break-keep ${changed ? "font-semibold" : ""}`}>{it.name}</p>
+                              <p className="text-xs text-muted">{vendorName(it.vendor)}</p>
+                            </div>
+                            <label className="flex items-center gap-1.5 shrink-0">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                aria-label={`${it.name} 단가`}
+                                value={valueOf(it.id)}
+                                placeholder="미입력"
+                                onFocus={(e) => e.currentTarget.select()}
+                                onChange={(e) => {
+                                  setStatus(null);
+                                  setDraft((d) => ({ ...d, [it.id]: e.target.value }));
+                                }}
+                                className={`w-28 h-11 border rounded-[var(--radius)] bg-surface px-3 text-right text-base tabular-nums focus:outline-none focus:ring-2 focus:ring-accent ${
+                                  changed ? "border-accent" : "border-line"
+                                }`}
+                              />
+                              <span className="text-sm text-muted">원</span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* 하단 저장 바 */}
+      <div className="fixed bottom-0 inset-x-0 border-t border-line bg-surface">
+        <div className="max-w-3xl mx-auto px-5 md:px-8 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
+          <p
+            role="status"
+            className={`text-sm break-keep ${status && !status.ok ? "text-accent font-semibold" : "text-muted"}`}
+          >
+            {invalid
+              ? "숫자만 넣어 주세요. (예: 12000)"
+              : status
+                ? status.text
+                : changeCount > 0
+                  ? `바꾼 단가 ${changeCount}개`
+                  : "바꾼 단가가 없어요"}
+          </p>
+          <button
+            type="button"
+            onClick={save}
+            disabled={changeCount === 0 || saving || invalid}
+            className="shrink-0 bg-accent text-on-accent rounded-[var(--radius)] px-5 py-3 font-semibold text-sm disabled:opacity-40"
+          >
+            {saving ? "저장하는 중…" : "저장"}
+          </button>
+        </div>
+      </div>
+    </main>
+  );
+}
+

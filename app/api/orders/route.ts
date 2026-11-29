@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db } from "../../lib/db";
+import { db, loadPrices } from "../../lib/db";
 import { BRANCHES, ITEMS, type Branch, type OrderLine, type OrderRecord } from "../../app/data";
 
 // 발주 기록 API (service-prd.md Phase 2)
@@ -61,12 +61,21 @@ export async function POST(req: Request) {
   if (!qty || typeof qty !== "object" || Array.isArray(qty)) return fail("수량 정보가 없어요.");
 
   // 품목 이름·발주처는 서버의 품목 목록 기준으로 다시 채운다
+  let prices: Record<string, number>;
+  try {
+    prices = await loadPrices();
+  } catch (e) {
+    console.error(e);
+    return fail("저장하지 못했어요. 잠시 후 다시 시도해 주세요.", 500);
+  }
   const items: OrderLine[] = [];
   for (const [id, raw] of Object.entries(qty as Record<string, unknown>)) {
     const it = ITEM_BY_ID.get(id);
     const n = typeof raw === "number" ? Math.floor(raw) : NaN;
     if (!it || !(n >= 1 && n <= 999)) continue;
-    items.push({ id, name: it.name, vendor: it.vendor, qty: n });
+    const line: OrderLine = { id, name: it.name, vendor: it.vendor, qty: n };
+    if (prices[id] !== undefined) line.price = prices[id]; // 저장 시점 단가를 함께 남긴다
+    items.push(line);
   }
   if (items.length === 0) return fail("수량을 넣은 품목이 없어요.");
 
