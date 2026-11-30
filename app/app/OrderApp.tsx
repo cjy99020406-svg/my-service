@@ -9,6 +9,7 @@ import {
   DAY_NAMES,
   GROUPS,
   ITEMS,
+  isActiveOn,
   STORAGE_KEY,
   orderTotal,
   won,
@@ -175,16 +176,17 @@ export default function OrderApp() {
     });
   };
 
-  const entered = ITEMS.filter((it) => (qty[it.id] ?? 0) > 0);
+  // 이 발주 날짜에 발주할 수 있는 품목 (기간 한정 품목 반영)
+  const isoOrderDate = toIsoDate(orderDate);
+  const activeItems = ITEMS.filter((it) => isActiveOn(it, isoOrderDate));
+  const entered = activeItems.filter((it) => (qty[it.id] ?? 0) > 0);
 
-  const byVendor = useMemo(() => {
-    return VENDORS.map((v) => ({
-      vendor: v,
-      lines: entered
-        .filter((it) => it.vendor === v.id)
-        .map((it) => ({ id: it.id, name: it.name, vendor: it.vendor, qty: qty[it.id] })),
-    })).filter((x) => x.lines.length > 0);
-  }, [entered, qty]);
+  const byVendor = VENDORS.map((v) => ({
+    vendor: v,
+    lines: entered
+      .filter((it) => it.vendor === v.id)
+      .map((it) => ({ id: it.id, name: it.name, vendor: it.vendor, qty: qty[it.id] })),
+  })).filter((x) => x.lines.length > 0);
 
   const reset = () => {
     if (entered.length === 0) return;
@@ -207,7 +209,7 @@ export default function OrderApp() {
         body: JSON.stringify({
           branch,
           orderDate: toIsoDate(orderDate),
-          qty,
+          qty: Object.fromEntries(entered.map((it) => [it.id, qty[it.id]])),
           prices: Object.fromEntries(
             Object.entries(priceOverride).filter(([id]) => variable.has(id) && (qty[id] ?? 0) > 0),
           ),
@@ -243,7 +245,7 @@ export default function OrderApp() {
   const filtering = q !== "" || onlyEntered;
   const matches = (it: Item) =>
     (q === "" || normalize(it.name).includes(q)) && (!onlyEntered || (qty[it.id] ?? 0) > 0);
-  const visibleGroups = filtering ? GROUPS.filter((g) => ITEMS.some((it) => it.group === g.id && matches(it))) : GROUPS;
+  const visibleGroups = filtering ? GROUPS.filter((g) => activeItems.some((it) => it.group === g.id && matches(it))) : GROUPS;
 
   return (
     <main className="flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))]">
@@ -335,7 +337,7 @@ export default function OrderApp() {
           <ul className="mt-4 bg-surface border border-line rounded-[var(--radius)] divide-y divide-line">
             {todayGroups.map((g) => {
               const dl = deadlineText(g, now, isRealToday);
-              const items = ITEMS.filter((it) => it.group === g.id);
+              const items = activeItems.filter((it) => it.group === g.id);
               const done = items.filter((it) => (qty[it.id] ?? 0) > 0).length;
               return (
                 <li key={g.id}>
@@ -433,6 +435,7 @@ export default function OrderApp() {
                 onToggle={() => setOpenGroups((o) => ({ ...o, [g.id]: !isOpen(g) }))}
                 qty={qty}
                 setItemQty={setItemQty}
+                activeItems={activeItems}
                 variable={variable}
                 savedPrices={savedPrices}
                 priceOverride={priceOverride}
@@ -595,6 +598,7 @@ function GroupBlock({
   setItemQty,
   day,
   filter,
+  activeItems,
   variable,
   savedPrices,
   priceOverride,
@@ -608,12 +612,13 @@ function GroupBlock({
   setItemQty: (id: string, v: number) => void;
   day: number;
   filter?: (it: Item) => boolean;
+  activeItems: Item[];
   variable: Set<string>;
   savedPrices: Record<string, number>;
   priceOverride: Record<string, number>;
   setItemPrice: (id: string, text: string) => void;
 }) {
-  const all = ITEMS.filter((it) => it.group === group.id);
+  const all = activeItems.filter((it) => it.group === group.id);
   const items = filter ? all.filter(filter) : all;
   const zones: { zone: string | undefined; items: Item[] }[] = [];
   for (const it of items) {

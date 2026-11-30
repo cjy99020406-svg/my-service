@@ -101,14 +101,25 @@ export type Item = {
   zone?: string; // 보관 위치
   d2?: boolean;
   note?: string;
+  // 기간 한정: "only" = 이 기간에만 보임, "except" = 이 기간엔 숨김 (날짜는 YYYY-MM-DD, 양 끝 포함)
+  period?: Period;
 };
+
+export type Period = { from: string; until: string; mode: "only" | "except" };
+
+// 발주 날짜(YYYY-MM-DD)에 이 품목을 발주할 수 있는지
+export function isActiveOn(it: Item, isoDate: string) {
+  if (!it.period) return true;
+  const inside = isoDate >= it.period.from && isoDate <= it.period.until;
+  return it.period.mode === "only" ? inside : !inside;
+}
 
 // 짧게 정의하기 위한 도우미
 function list(
   group: string,
   vendor: string,
   zone: string | undefined,
-  names: (string | { name: string; d2?: boolean; note?: string })[],
+  names: (string | { name: string; d2?: boolean; note?: string; period?: Period })[],
 ): Item[] {
   return names.map((n) => {
     const o = typeof n === "string" ? { name: n } : n;
@@ -117,6 +128,9 @@ function list(
 }
 
 const D2 = (name: string, note?: string) => ({ name, d2: true, note });
+
+// 2026년 12월 한 달: 새우·베이컨은 CJ 대신 이너피스에서 발주
+const DEC_2026 = { from: "2026-12-01", until: "2026-12-31" };
 
 export const ITEMS: Item[] = [
   // CJ (온리원 푸드넷)
@@ -128,7 +142,14 @@ export const ITEMS: Item[] = [
     "굴소스", "올리브", "스위트콘", "홀그레인", "건파슬리", "고추기름", "혼다시", "다시다",
     D2("쯔란시즈닝"), D2("양고기시즈닝"), D2("투움바시즈닝"),
   ]),
-  ...list("cj", "cj", "창고 냉동", ["볶음밥", "베이컨", "냉동혼합채소", "치킨텐더", "새우", "소세지"]),
+  ...list("cj", "cj", "창고 냉동", [
+    "볶음밥",
+    { name: "베이컨", note: "12월엔 이너피스에서 발주", period: { ...DEC_2026, mode: "except" } },
+    "냉동혼합채소",
+    "치킨텐더",
+    { name: "새우", note: "12월엔 이너피스에서 발주", period: { ...DEC_2026, mode: "except" } },
+    "소세지",
+  ]),
   ...list("cj", "cj", "홀", ["쌀", "양파"]),
 
   // 식봄
@@ -144,6 +165,9 @@ export const ITEMS: Item[] = [
   ]),
   ...list("innerpeace", "innerpeace", "창고 냉동", [
     "그라나빠다노", "앵커버터", "엔젤헤어", "뇨끼", "바질페스토", "사세 윙/봉", "치즈볼", "치즈스틱", "감자튀김(케이준)", "매쉬",
+    // 12월 한정 (평소엔 CJ)
+    { name: "베이컨", note: "12월 한정 · 평소엔 CJ", period: { ...DEC_2026, mode: "only" } },
+    { name: "새우", note: "12월 한정 · 평소엔 CJ", period: { ...DEC_2026, mode: "only" } },
   ]),
   ...list("innerpeace", "innerpeace", "홀", [
     "쿠킹크림", "링귀니", "페투치네", "오이피클",
