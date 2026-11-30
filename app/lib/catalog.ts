@@ -17,7 +17,35 @@ async function ensureTable() {
   await sql`alter table public.app_catalog enable row level security`;
   // 처음 한 번: 코드에 있던 기본 목록을 옮겨 넣는다
   await sql`insert into public.app_catalog (id, data) values (1, ${sql.json(DEFAULT_CATALOG)}) on conflict (id) do nothing`;
+  await applyPatches(sql);
   return sql;
+}
+
+// 이미 저장된 목록에 딱 한 번만 적용하는 수정 (app_meta에 적용 표시를 남긴다)
+const PATCHES: { key: string; apply: (c: Catalog) => Catalog }[] = [
+  {
+    // 2026-11-30 점장 요청: 롯데칠성도 문자 발주
+    key: "patch_lotte_sms_v1",
+    apply: (c) => ({
+      ...c,
+      vendors: c.vendors.map((v) => (v.id === "lotte" ? { ...v, method: "sms", methodLabel: "문자" } : v)),
+    }),
+  },
+];
+
+async function applyPatches(sql: Awaited<ReturnType<typeof db>>) {
+  for (const p of PATCHES) {
+    await sql.begin(async (tx) => {
+      const [mark] = await tx`
+        insert into public.app_meta (key, value) values (${p.key}, now()::text)
+        on conflict (key) do nothing returning key`;
+      if (!mark) return; // 이미 적용함
+      const [row] = await tx<{ data: Catalog }[]>`select data from public.app_catalog where id = 1 for update`;
+      await tx`
+        update public.app_catalog set data = ${tx.json(p.apply(row.data))}, version = version + 1, updated_at = now()
+        where id = 1`;
+    });
+  }
 }
 
 let ready: Promise<Awaited<ReturnType<typeof ensureTable>>> | undefined;
