@@ -195,7 +195,7 @@ function PricesView({ catalog }: { catalog: Catalog }) {
                                     changed ? "border-accent" : "border-line"
                                   }`}
                                 />
-                                <span className="text-sm text-muted">원</span>
+                                <span className="text-sm text-muted whitespace-nowrap">원{it.unit && `/${it.unit}`}</span>
                               </label>
                             </div>
                           </li>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import AppHeader from "../AppHeader";
-import { BRANCHES, DAY_NAMES, STORAGE_KEY, groupLinesByVendor, orderTotal, won, type Branch, type OrderRecord } from "../data";
+import { BRANCHES, DAY_NAMES, STORAGE_KEY, groupLinesByVendor, orderTotal, qtyText, won, type Branch, type OrderRecord } from "../data";
 import { useCatalog } from "../useCatalog";
 import { usePrices } from "../usePrices";
 
@@ -247,7 +247,9 @@ export default function HistoryApp() {
                                         변동
                                       </span>
                                     )}
-                                    <span className="block text-muted tabular-nums">× {l.qty}</span>
+                                    <span className="block text-muted tabular-nums">
+                                      × {qtyText(l.qty, l.unit ?? catalog?.items.find((x) => x.id === l.id)?.unit)}
+                                    </span>
                                   </span>
                                   {editing ? (
                                     <label className="flex items-center gap-1.5 shrink-0">

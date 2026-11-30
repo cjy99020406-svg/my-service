@@ -31,6 +31,22 @@ const PATCHES: { key: string; apply: (c: Catalog) => Catalog }[] = [
       vendors: c.vendors.map((v) => (v.id === "lotte" ? { ...v, method: "sms", methodLabel: "문자" } : v)),
     }),
   },
+  {
+    // 2026-11-30 점장 요청: 고기는 kg, 음료·파스타용기는 박스 단위로 주문
+    key: "patch_units_v1",
+    apply: (c) => ({
+      ...c,
+      items: c.items.map((it) =>
+        it.unit
+          ? it
+          : it.group === "meat"
+            ? { ...it, unit: "kg" }
+            : it.group === "drink" || it.group === "pasta-box"
+              ? { ...it, unit: "박스" }
+              : it,
+      ),
+    }),
+  },
 ];
 
 async function applyPatches(sql: Awaited<ReturnType<typeof db>>) {

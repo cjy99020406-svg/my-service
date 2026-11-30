@@ -157,7 +157,7 @@ export async function POST(req: Request) {
       const it = orderable.get(id)!;
       const key = `i${i + 1}`;
       keyToId.set(key, id);
-      return `- ${key} | ${h.name}${it.note ? ` (${it.note})` : ""} | 지난 주문: ${h.orders.join(", ")}`;
+      return `- ${key} | ${h.name}${it.note ? ` (${it.note})` : ""}${it.unit ? ` | 단위: ${it.unit}` : ""} | 지난 주문: ${h.orders.join(", ")}`;
     })
     .join("\n");
 

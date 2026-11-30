@@ -65,7 +65,7 @@ export async function POST(req: Request) {
   // 품목 이름·발주처는 서버의 품목 목록 기준으로 다시 채운다
   const prices: Record<string, number> = {};
   const variable = new Set<string>();
-  let ITEM_BY_ID: Map<string, { name: string; vendor: string }>;
+  let ITEM_BY_ID: Map<string, { name: string; vendor: string; unit?: string }>;
   try {
     ITEM_BY_ID = new Map((await loadCatalog()).catalog.items.map((it) => [it.id, it]));
     for (const r of await loadPriceRows()) {
@@ -82,6 +82,7 @@ export async function POST(req: Request) {
     const n = typeof raw === "number" ? Math.floor(raw) : NaN;
     if (!it || !(n >= 1 && n <= 999)) continue;
     const line: OrderLine = { id, name: it.name, vendor: it.vendor, qty: n };
+    if (it.unit) line.unit = it.unit;
     const override =
       variable.has(id) && priceIn && typeof priceIn === "object" ? (priceIn as Record<string, unknown>)[id] : undefined;
     if (typeof override === "number" && Number.isInteger(override) && override >= 0 && override <= MAX_PRICE) {

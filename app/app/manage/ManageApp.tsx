@@ -295,6 +295,7 @@ function ItemsTab({ draft, update, openId, setOpenId }: TabProps) {
                       </span>
                       <span className="block text-xs text-muted break-keep">
                         {vendorName(it.vendor)}
+                        {it.unit && ` · ${it.unit} 단위`}
                         {it.zone && ` · ${it.zone}`}
                         {it.period && ` · ${periodLabel(it.period)}`}
                       </span>
@@ -381,6 +382,21 @@ function ItemEditor({
         <datalist id={zoneListId}>
           {zones.map((z) => (
             <option key={z} value={z} />
+          ))}
+        </datalist>
+      </label>
+      <label className="flex flex-col gap-1.5">
+        <span className={label}>발주 단위 (선택)</span>
+        <input
+          value={item.unit ?? ""}
+          list="unit-options"
+          onChange={(e) => set({ unit: e.target.value || undefined })}
+          placeholder="예: kg, 박스 (비우면 개수)"
+          className={input}
+        />
+        <datalist id="unit-options">
+          {["kg", "박스", "개", "팩", "통", "봉"].map((u) => (
+            <option key={u} value={u} />
           ))}
         </datalist>
       </label>

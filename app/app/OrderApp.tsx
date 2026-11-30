@@ -12,6 +12,7 @@ import {
   isActiveOn,
   STORAGE_KEY,
   orderTotal,
+  qtyText,
   won,
   type Branch,
   type Catalog,
@@ -83,11 +84,11 @@ function deadlineText(group: Group, now: Date, isRealToday: boolean) {
 
 // ---------- 문자 만들기 ----------
 
-function buildSms(branch: Branch, date: Date, lines: { name: string; qty: number }[]) {
+function buildSms(branch: Branch, date: Date, lines: { name: string; qty: number; unit?: string }[]) {
   return [
     `안녕하세요, 우기파스타 ${branch}입니다.`,
     `${formatDate(date)} 발주 부탁드립니다.`,
-    ...lines.map((l) => `- ${l.name} ${l.qty}`),
+    ...lines.map((l) => `- ${l.name} ${qtyText(l.qty, l.unit)}`),
     "감사합니다.",
   ].join("\n");
 }
@@ -200,7 +201,7 @@ function OrderView({ catalog }: { catalog: Catalog }) {
     vendor: v,
     lines: entered
       .filter((it) => it.vendor === v.id)
-      .map((it) => ({ id: it.id, name: it.name, vendor: it.vendor, qty: qty[it.id] })),
+      .map((it) => ({ id: it.id, name: it.name, vendor: it.vendor, qty: qty[it.id], unit: it.unit })),
   })).filter((x) => x.lines.length > 0);
 
   const reset = () => {
@@ -539,7 +540,7 @@ function OrderView({ catalog }: { catalog: Catalog }) {
                           {lines.map((l) => (
                             <li key={l.name} className="py-2 flex justify-between gap-3 text-sm">
                               <span>{l.name}</span>
-                              <span className="tabular-nums font-semibold">{l.qty}</span>
+                              <span className="tabular-nums font-semibold">{qtyText(l.qty, l.unit)}</span>
                             </li>
                           ))}
                         </ul>
@@ -688,7 +689,9 @@ function AiRecommend({
                     <p className="text-muted break-keep">{r.reason}</p>
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
-                    <p className="font-bold">{r.qty}</p>
+                    <p className="font-bold">
+                      {qtyText(r.qty, activeItems.find((it) => it.id === r.id)?.unit)}
+                    </p>
                     {cur > 0 && <p className="text-xs text-muted">입력 {cur}</p>}
                   </div>
                 </li>
@@ -898,6 +901,7 @@ function QtyRow({
           >
             +
           </button>
+          {item.unit && <span className="ml-1.5 w-8 text-sm text-muted">{item.unit}</span>}
         </div>
       </div>
       {variable && value > 0 && (

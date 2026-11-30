@@ -101,6 +101,7 @@ export type Item = {
   zone?: string; // 보관 위치
   d2?: boolean;
   note?: string;
+  unit?: string; // 발주 단위 (예: "kg", "박스"). 없으면 개수
   // 기간 한정: "only" = 이 기간에만 보임, "except" = 이 기간엔 숨김 (날짜는 YYYY-MM-DD, 양 끝 포함)
   period?: Period;
 };
@@ -119,7 +120,7 @@ function list(
   group: string,
   vendor: string,
   zone: string | undefined,
-  names: (string | { name: string; d2?: boolean; note?: string; period?: Period })[],
+  names: (string | { name: string; d2?: boolean; note?: string; period?: Period; unit?: string })[],
 ): Item[] {
   return names.map((n) => {
     const o = typeof n === "string" ? { name: n } : n;
@@ -194,14 +195,14 @@ export const ITEMS: Item[] = [
   ]),
 
   // 육류
-  ...list("meat", "seryun", "세륜미트커머스", ["돈지방", "우사태", "우삼겹", "부채큐브", "부채커팅"]),
-  ...list("meat", "choram", "초램 에프앤비", ["양고기"]),
+  ...list("meat", "seryun", "세륜미트커머스", ["돈지방", "우사태", "우삼겹", "부채큐브", "부채커팅"].map((name) => ({ name, unit: "kg" }))),
+  ...list("meat", "choram", "초램 에프앤비", [{ name: "양고기", unit: "kg" }]),
 
   // 파스타용기
-  ...list("pasta-box", "happypack", undefined, [{ name: "파스타용기", note: "1박스 300개입 · 일수+1" }]),
+  ...list("pasta-box", "happypack", undefined, [{ name: "파스타용기", note: "1박스 300개입 · 일수+1", unit: "박스" }]),
 
   // 음료
-  ...list("drink", "lotte", undefined, ["펩시", "펩시제로", "칠성사이다", "칠성제로"]),
+  ...list("drink", "lotte", undefined, ["펩시", "펩시제로", "칠성사이다", "칠성제로"].map((name) => ({ name, unit: "박스" }))),
 
   // 식용유
   ...list("oil", "oil", undefined, ["식용유"]),
@@ -210,7 +211,13 @@ export const ITEMS: Item[] = [
 // ---------- Phase 2: 발주 기록 ----------
 
 // price: 저장 시점의 단가(원). 단가 기능 이전 기록이나 단가 미입력 품목은 없음.
-export type OrderLine = { id: string; name: string; vendor: string; qty: number; price?: number };
+// unit: 저장 시점의 발주 단위 (kg, 박스 등)
+export type OrderLine = { id: string; name: string; vendor: string; qty: number; price?: number; unit?: string };
+
+// 수량 + 단위 (예: "3kg", "2박스", 단위 없으면 "3")
+export function qtyText(qty: number, unit?: string) {
+  return `${qty}${unit ?? ""}`;
+}
 
 export type OrderRecord = {
   id: number;
@@ -341,7 +348,7 @@ export function validateCatalog(raw: unknown): { ok: true; catalog: Catalog } | 
     if (!isStr(it.name, 60)) return { ok: false, error: "품목 이름을 넣어 주세요." };
     if (!vIds.has(it.vendor)) return { ok: false, error: `${it.name}: 발주처를 골라 주세요.` };
     if (!gIds.has(it.group)) return { ok: false, error: `${it.name}: 발주 묶음을 골라 주세요.` };
-    if (!isStr(it.zone ?? "", 40, true) || !isStr(it.note ?? "", 80, true))
+    if (!isStr(it.zone ?? "", 40, true) || !isStr(it.note ?? "", 80, true) || !isStr(it.unit ?? "", 10, true))
       return { ok: false, error: `${it.name}: 보관 위치나 메모가 너무 길어요.` };
     let period: Period | undefined;
     if (it.period) {
@@ -360,6 +367,7 @@ export function validateCatalog(raw: unknown): { ok: true; catalog: Catalog } | 
       ...(it.zone?.trim() ? { zone: it.zone.trim() } : {}),
       ...(it.d2 ? { d2: true } : {}),
       ...(it.note?.trim() ? { note: it.note.trim() } : {}),
+      ...(it.unit?.trim() ? { unit: it.unit.trim() } : {}),
       ...(period ? { period } : {}),
     });
   }
