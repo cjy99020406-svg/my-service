@@ -32,44 +32,57 @@ function weekday(iso: string) {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
+// 기본 모델이 붐비면(503·429) 가벼운 모델로 한 번 더 시도한다
+const MODELS = [process.env.GEMINI_MODEL || "gemini-flash-latest", "gemini-flash-lite-latest"];
+
 async function askGemini(prompt: string): Promise<Rec[]> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw Object.assign(new Error("no key"), { code: "NO_KEY" });
-  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
   const base = process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com"; // 테스트용으로만 바꾼다
-  const res = await fetch(`${base}/v1beta/models/${model}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    signal: AbortSignal.timeout(25_000),
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.2,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: "ARRAY",
-          items: {
-            type: "OBJECT",
-            properties: {
-              id: { type: "STRING" },
-              qty: { type: "INTEGER" },
-              reason: { type: "STRING" },
+  let lastError: Error | null = null;
+  for (const model of [...new Set(MODELS)]) {
+    const res = await fetch(`${base}/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      signal: AbortSignal.timeout(12_000),
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                id: { type: "STRING" },
+                qty: { type: "INTEGER" },
+                reason: { type: "STRING" },
+              },
+              required: ["id", "qty", "reason"],
             },
-            required: ["id", "qty", "reason"],
           },
         },
-      },
-    }),
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw Object.assign(new Error(`gemini ${res.status}: ${text.slice(0, 300)}`), { code: "AI_FAIL" });
+      }),
+    }).catch((e: Error) => e);
+    if (res instanceof Error) {
+      lastError = res; // 시간 초과 등 → 다음 모델
+      continue;
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      lastError = Object.assign(new Error(`gemini ${model} ${res.status}: ${text.slice(0, 300)}`), { code: "AI_FAIL" });
+      if (res.status === 503 || res.status === 429 || res.status >= 500) continue;
+      throw lastError;
+    }
+    const data = await res.json();
+    const text: string =
+      data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("") ?? "";
+    const parsed = JSON.parse(text);
+    if (!Array.isArray(parsed)) throw Object.assign(new Error("not array"), { code: "AI_FAIL" });
+    return parsed;
   }
-  const data = await res.json();
-  const text: string = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("") ?? "";
-  const parsed = JSON.parse(text);
-  if (!Array.isArray(parsed)) throw Object.assign(new Error("not array"), { code: "AI_FAIL" });
-  return parsed;
+  throw Object.assign(lastError ?? new Error("AI 실패"), { code: "AI_FAIL" });
 }
 
 export async function POST(req: Request) {
@@ -129,10 +142,14 @@ export async function POST(req: Request) {
   const rules = groups
     .map((g) => `- ${g.title}: ${g.rule}${g.dayNotes?.[day] ? ` / 오늘: ${g.dayNotes[day]}` : ""}`)
     .join("\n");
+  // AI에는 짧은 번호(i1, i2…)로 보내고 답을 다시 품목 id로 바꾼다 (긴 id는 AI가 잘라 쓰는 일이 있다)
+  const keyToId = new Map<string, string>();
   const itemLines = Object.entries(history)
-    .map(([id, h]) => {
+    .map(([id, h], i) => {
       const it = orderable.get(id)!;
-      return `- id=${id} | ${h.name}${it.note ? ` (${it.note})` : ""} | 지난 주문: ${h.orders.join(", ")}`;
+      const key = `i${i + 1}`;
+      keyToId.set(key, id);
+      return `- ${key} | ${h.name}${it.note ? ` (${it.note})` : ""} | 지난 주문: ${h.orders.join(", ")}`;
     })
     .join("\n");
 
@@ -149,7 +166,7 @@ ${itemLines}
 - 지난 주문의 주기(같은 요일 반복, 며칠 간격 등)와 수량을 보고, 오늘 주문하는 게 맞는 품목만 골라 추천 수량을 정해.
 - 규칙의 "금요일 토·월 분량", "목요일 금·토·일 사용량", "일수+2", "일수+1" 같은 메모가 있으면 수량에 반영해.
 - 최근에 주문해서 아직 주문할 때가 아닌 품목은 빼.
-- id는 위 목록의 id를 그대로 써. qty는 1 이상의 정수.
+- id에는 위 목록 맨 앞의 번호(예: i1)를 그대로 써. qty는 1 이상의 정수.
 - reason은 점장님이 바로 이해할 한국어 한 문장(30자 안팎). 예: "최근 3주 목요일마다 3씩 주문"
 - JSON 배열로만 답해.`;
 
@@ -167,11 +184,12 @@ ${itemLines}
   const seen = new Set<string>();
   const recommendations: Rec[] = [];
   for (const r of raw) {
-    if (!r || typeof r.id !== "string" || !history[r.id] || seen.has(r.id)) continue;
+    const id = r && typeof r.id === "string" ? keyToId.get(r.id.trim()) : undefined;
+    if (!id || seen.has(id)) continue;
     const qty = Math.round(Number(r.qty));
     if (!(qty >= 1 && qty <= 999)) continue;
-    seen.add(r.id);
-    recommendations.push({ id: r.id, qty, reason: String(r.reason ?? "").slice(0, 80) });
+    seen.add(id);
+    recommendations.push({ id, qty, reason: String(r.reason ?? "").slice(0, 80) });
   }
   return NextResponse.json({ recommendations, basedOn: rows.length });
 }
