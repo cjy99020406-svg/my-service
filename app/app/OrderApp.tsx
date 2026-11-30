@@ -369,6 +369,22 @@ export default function OrderApp() {
               오늘은 발주일 아님: {otherGroups.map((g) => `${g.title}(${daysLabel(g.days)})`).join(", ")}
             </p>
           )}
+
+          {/* Phase 4: AI 수량 추천 */}
+          <AiRecommend
+            key={`${branch}-${isoOrderDate}`}
+            branch={branch}
+            isoOrderDate={isoOrderDate}
+            activeItems={activeItems}
+            qty={qty}
+            onApply={(recs) =>
+              setQty((prev) => {
+                const next = { ...prev };
+                for (const r of recs) if (!next[r.id]) next[r.id] = r.qty;
+                return next;
+              })
+            }
+          />
         </section>
 
         {/* 3. 수량 입력 */}
@@ -562,6 +578,125 @@ export default function OrderApp() {
         </div>
       </div>
     </main>
+  );
+}
+
+type Rec = { id: string; qty: number; reason: string };
+
+// AI 수량 추천: 버튼 → 추천 목록 확인 → "추천 수량 담기"로 빈 칸에만 채움
+function AiRecommend({
+  branch,
+  isoOrderDate,
+  activeItems,
+  qty,
+  onApply,
+}: {
+  branch: Branch;
+  isoOrderDate: string;
+  activeItems: Item[];
+  qty: Record<string, number>;
+  onApply: (recs: Rec[]) => void;
+}) {
+  const [state, setState] = useState<
+    | { kind: "idle" }
+    | { kind: "loading" }
+    | { kind: "error"; text: string }
+    | { kind: "notice"; text: string }
+    | { kind: "done"; recs: Rec[]; basedOn: number; applied: boolean }
+  >({ kind: "idle" });
+
+  const ask = async () => {
+    setState({ kind: "loading" });
+    try {
+      const res = await fetch("/api/recommend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ branch, orderDate: isoOrderDate }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error ?? "AI 추천을 받지 못했어요.");
+      if (d.notice) setState({ kind: "notice", text: d.notice });
+      else if (!d.recommendations?.length)
+        setState({ kind: "notice", text: "오늘은 추천할 품목이 없어요. 최근에 주문한 품목은 아직 주문할 때가 아니에요." });
+      else setState({ kind: "done", recs: d.recommendations, basedOn: d.basedOn, applied: false });
+    } catch (e) {
+      setState({ kind: "error", text: e instanceof Error ? e.message : "AI 추천을 받지 못했어요." });
+    }
+  };
+
+  const nameOf = (id: string) => activeItems.find((it) => it.id === id)?.name ?? id;
+
+  if (state.kind === "idle" || state.kind === "loading") {
+    return (
+      <button
+        type="button"
+        onClick={ask}
+        disabled={state.kind === "loading"}
+        className="mt-4 w-full h-12 border border-ink rounded-[var(--radius)] bg-surface font-semibold disabled:opacity-60"
+      >
+        {state.kind === "loading" ? "AI가 지난 발주를 살펴보는 중…" : `AI 추천 받기 · ${branch} 지난 발주 기준`}
+      </button>
+    );
+  }
+
+  return (
+    <div className="mt-4 bg-surface border border-ink rounded-[var(--radius)] p-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="font-bold">AI 추천</p>
+        <button type="button" onClick={() => setState({ kind: "idle" })} className="text-sm text-muted">
+          닫기
+        </button>
+      </div>
+      {state.kind === "error" && (
+        <>
+          <p className="mt-2 text-sm text-accent font-semibold break-keep">{state.text}</p>
+          <button
+            type="button"
+            onClick={ask}
+            className="mt-3 border border-line rounded-[var(--radius)] px-4 py-2 text-sm font-semibold"
+          >
+            다시 시도
+          </button>
+        </>
+      )}
+      {state.kind === "notice" && <p className="mt-2 text-sm text-muted break-keep">{state.text}</p>}
+      {state.kind === "done" && (
+        <>
+          <p className="mt-1 text-sm text-muted">최근 8주 발주 {state.basedOn}건을 보고 추천했어요. 확인 후 담아 주세요.</p>
+          <ul className="mt-3 divide-y divide-line">
+            {state.recs.map((r) => {
+              const cur = qty[r.id] ?? 0;
+              return (
+                <li key={r.id} className="py-2 flex items-start justify-between gap-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-semibold break-keep">{nameOf(r.id)}</p>
+                    <p className="text-muted break-keep">{r.reason}</p>
+                  </div>
+                  <div className="text-right shrink-0 tabular-nums">
+                    <p className="font-bold">{r.qty}</p>
+                    {cur > 0 && <p className="text-xs text-muted">입력 {cur}</p>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <button
+            type="button"
+            onClick={() => {
+              onApply(state.recs);
+              setState({ ...state, applied: true });
+            }}
+            disabled={state.applied}
+            className="mt-3 w-full h-12 bg-accent text-on-accent rounded-[var(--radius)] font-semibold disabled:opacity-60"
+          >
+            {state.applied ? "담았어요 · 아래에서 고칠 수 있어요" : "추천 수량 담기 (빈 칸만)"}
+          </button>
+          <p className="mt-2 text-xs text-muted break-keep">
+            AI 추천은 참고용이에요. 재고를 보고 꼭 확인해 주세요. 이미 수량을 넣은 품목은 바꾸지 않아요.
+          </p>
+        </>
+      )}
+    </div>
   );
 }
 
