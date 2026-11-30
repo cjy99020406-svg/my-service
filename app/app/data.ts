@@ -27,7 +27,7 @@ export const VENDORS: Vendor[] = [
   { id: "seryun", name: "세륜미트커머스", method: "sms", methodLabel: "문자" },
   { id: "choram", name: "초램 에프앤비", method: "sms", methodLabel: "문자" },
   { id: "happypack", name: "행복포장", method: "sms", methodLabel: "문자" },
-  { id: "lotte", name: "롯데칠성", method: "unknown", methodLabel: "발주 방식 확인 필요" },
+  { id: "lotte", name: "롯데칠성", method: "sms", methodLabel: "문자" },
   { id: "oil", name: "식용유 업체", method: "sms", methodLabel: "문자" },
 ];
 // 배민상회는 주문 품목이 아직 확인되지 않아 목록에서 빠져 있다 (service-prd.md 확인 필요).
