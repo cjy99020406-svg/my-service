@@ -2,13 +2,29 @@
 
 import { useEffect, useState } from "react";
 import AppHeader from "../AppHeader";
-import { GROUPS, ITEMS, MAX_PRICE, VENDORS, type PriceMap } from "../data";
+import { CatalogLoading } from "../CatalogGate";
+import { MAX_PRICE, periodLabel, type Catalog, type PriceMap } from "../data";
+import { useCatalog } from "../useCatalog";
 
 function normalize(t: string) {
   return t.replace(/\s+/g, "").toLowerCase();
 }
 
 export default function PricesApp() {
+  const { catalog, error } = useCatalog();
+  if (!catalog) {
+    return (
+      <main className="flex-1">
+        <AppHeader />
+        <CatalogLoading error={error} />
+      </main>
+    );
+  }
+  return <PricesView catalog={catalog} />;
+}
+
+function PricesView({ catalog }: { catalog: Catalog }) {
+  const { groups: GROUPS, items: ITEMS, vendors: VENDORS } = catalog;
   const [saved, setSaved] = useState<PriceMap | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({}); // 바꾼 칸만 (itemId → 입력 문자열)
   const [savedVariable, setSavedVariable] = useState<Set<string>>(new Set());
@@ -143,7 +159,10 @@ export default function PricesApp() {
                           <li key={it.id} className="px-4 py-2 flex items-center justify-between gap-3">
                             <div className="min-w-0">
                               <p className={`break-keep ${changed ? "font-semibold" : ""}`}>{it.name}</p>
-                              <p className="text-xs text-muted">{vendorName(it.vendor)}</p>
+                              <p className="text-xs text-muted">
+                                {vendorName(it.vendor)}
+                                {it.period && ` · ${periodLabel(it.period)}`}
+                              </p>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               <button

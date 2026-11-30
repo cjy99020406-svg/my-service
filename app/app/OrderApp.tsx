@@ -3,18 +3,18 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import AppHeader from "./AppHeader";
+import { CatalogLoading } from "./CatalogGate";
+import { useCatalog } from "./useCatalog";
 import { usePrices } from "./usePrices";
 import {
   BRANCHES,
   DAY_NAMES,
-  GROUPS,
-  ITEMS,
   isActiveOn,
   STORAGE_KEY,
   orderTotal,
   won,
-  VENDORS,
   type Branch,
+  type Catalog,
   type Group,
   type Item,
   type OrderLine,
@@ -113,6 +113,21 @@ async function copyText(text: string) {
 // ---------- 화면 ----------
 
 export default function OrderApp() {
+  const { catalog, error } = useCatalog();
+  if (!catalog) {
+    return (
+      <main className="flex-1">
+        <AppHeader />
+        <CatalogLoading error={error} />
+      </main>
+    );
+  }
+  return <OrderView catalog={catalog} />;
+}
+
+function OrderView({ catalog }: { catalog: Catalog }) {
+  // 품목·발주처·발주 묶음은 관리 화면에서 고친 DB 목록을 쓴다
+  const { groups: GROUPS, items: ITEMS, vendors: VENDORS } = catalog;
   const [initial] = useState(loadSaved);
   const [branch, setBranch] = useState<Branch>(initial.branch);
   const [qty, setQty] = useState<Record<string, number>>(initial.qty);

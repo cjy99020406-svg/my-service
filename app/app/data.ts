@@ -255,3 +255,132 @@ export const DEFAULT_PRICES: Record<string, number> = {
   "seryun:부채큐브": 27_000, // 부채살
   "seryun:부채커팅": 27_000, // 부채살
 };
+
+// ---------- Phase 5: 품목·발주처·발주 묶음을 DB에서 관리 ----------
+// 위의 VENDORS / GROUPS / ITEMS는 "처음 한 번 DB에 옮겨 넣는 기본값"이다.
+// 이후로는 관리 화면에서 고친 DB 목록(Catalog)이 기준이다.
+
+export type Catalog = { vendors: Vendor[]; groups: Group[]; items: Item[] };
+
+export const DEFAULT_CATALOG: Catalog = { vendors: VENDORS, groups: GROUPS, items: ITEMS };
+
+export const METHOD_OPTIONS: { value: Method; label: string }[] = [
+  { value: "app", label: "앱" },
+  { value: "web", label: "앱·웹" },
+  { value: "sms", label: "문자 (문자 자동 작성)" },
+  { value: "naver", label: "네이버 결제" },
+  { value: "unknown", label: "확인 필요" },
+];
+
+export function newId(prefix: string) {
+  return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+const isStr = (v: unknown, max: number, allowEmpty = false): v is string =>
+  typeof v === "string" && v.length <= max && (allowEmpty || v.trim().length > 0);
+const ID_RE = /^[^\n\r\t]{1,120}$/; // 기존 품목 id에는 띄어쓰기가 있다 (예: "innerpeace:EV 올리브유")
+
+// 서버에서 저장 전에 검사한다. 문제가 있으면 한국어 오류 문장, 없으면 정리된 Catalog
+export function validateCatalog(raw: unknown): { ok: true; catalog: Catalog } | { ok: false; error: string } {
+  const r = raw as Partial<Catalog> | null;
+  if (!r || !Array.isArray(r.vendors) || !Array.isArray(r.groups) || !Array.isArray(r.items))
+    return { ok: false, error: "목록 형식이 올바르지 않아요." };
+  if (r.items.length > 2000 || r.vendors.length > 200 || r.groups.length > 100)
+    return { ok: false, error: "항목이 너무 많아요." };
+
+  const vendors: Vendor[] = [];
+  const vIds = new Set<string>();
+  for (const v of r.vendors) {
+    if (!v || !ID_RE.test(v.id) || vIds.has(v.id)) return { ok: false, error: "발주처 정보가 올바르지 않아요." };
+    if (!isStr(v.name, 60)) return { ok: false, error: "발주처 이름을 넣어 주세요." };
+    if (!METHOD_OPTIONS.some((m) => m.value === v.method)) return { ok: false, error: `${v.name}: 발주 방식을 골라 주세요.` };
+    if (!isStr(v.methodLabel ?? "", 40, true)) return { ok: false, error: `${v.name}: 방식 메모가 너무 길어요.` };
+    if (v.link && !(isStr(v.link, 500) && /^https?:\/\//.test(v.link)))
+      return { ok: false, error: `${v.name}: 링크는 https:// 로 시작해야 해요.` };
+    vIds.add(v.id);
+    vendors.push({
+      id: v.id,
+      name: v.name.trim(),
+      method: v.method,
+      methodLabel: (v.methodLabel ?? "").trim() || METHOD_OPTIONS.find((m) => m.value === v.method)!.label,
+      ...(v.link ? { link: v.link.trim() } : {}),
+    });
+  }
+
+  const groups: Group[] = [];
+  const gIds = new Set<string>();
+  for (const g of r.groups) {
+    if (!g || !ID_RE.test(g.id) || gIds.has(g.id)) return { ok: false, error: "발주 묶음 정보가 올바르지 않아요." };
+    if (!isStr(g.title, 40)) return { ok: false, error: "발주 묶음 이름을 넣어 주세요." };
+    if (!Array.isArray(g.days) || g.days.some((d) => !Number.isInteger(d) || d < 0 || d > 6))
+      return { ok: false, error: `${g.title}: 요일이 올바르지 않아요.` };
+    if (g.deadlineHour !== undefined && g.deadlineHour !== null && !(Number.isInteger(g.deadlineHour) && g.deadlineHour >= 1 && g.deadlineHour <= 24))
+      return { ok: false, error: `${g.title}: 마감 시간이 올바르지 않아요.` };
+    if (!isStr(g.rule ?? "", 120, true)) return { ok: false, error: `${g.title}: 규칙 문구가 너무 길어요.` };
+    const dayNotes: Record<number, string> = {};
+    for (const [k, v] of Object.entries(g.dayNotes ?? {})) {
+      const d = Number(k);
+      if (!Number.isInteger(d) || d < 0 || d > 6 || !isStr(v, 120, true)) return { ok: false, error: `${g.title}: 요일 안내가 올바르지 않아요.` };
+      if (v.trim()) dayNotes[d] = v.trim();
+    }
+    gIds.add(g.id);
+    groups.push({
+      id: g.id,
+      title: g.title.trim(),
+      days: [...new Set(g.days)].sort((a, b) => a - b),
+      ...(g.deadlineHour ? { deadlineHour: g.deadlineHour } : {}),
+      rule: (g.rule ?? "").trim(),
+      ...(Object.keys(dayNotes).length ? { dayNotes } : {}),
+    });
+  }
+
+  const items: Item[] = [];
+  const iIds = new Set<string>();
+  for (const it of r.items) {
+    if (!it || !ID_RE.test(it.id) || iIds.has(it.id)) return { ok: false, error: "품목 정보가 올바르지 않아요." };
+    if (!isStr(it.name, 60)) return { ok: false, error: "품목 이름을 넣어 주세요." };
+    if (!vIds.has(it.vendor)) return { ok: false, error: `${it.name}: 발주처를 골라 주세요.` };
+    if (!gIds.has(it.group)) return { ok: false, error: `${it.name}: 발주 묶음을 골라 주세요.` };
+    if (!isStr(it.zone ?? "", 40, true) || !isStr(it.note ?? "", 80, true))
+      return { ok: false, error: `${it.name}: 보관 위치나 메모가 너무 길어요.` };
+    let period: Period | undefined;
+    if (it.period) {
+      const p = it.period;
+      const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+      if (!dateRe.test(p.from) || !dateRe.test(p.until) || (p.mode !== "only" && p.mode !== "except"))
+        return { ok: false, error: `${it.name}: 기간 설정이 올바르지 않아요.` };
+      period = { from: p.from, until: p.until, mode: p.mode };
+    }
+    iIds.add(it.id);
+    items.push({
+      id: it.id,
+      name: it.name.trim(),
+      group: it.group,
+      vendor: it.vendor,
+      ...(it.zone?.trim() ? { zone: it.zone.trim() } : {}),
+      ...(it.d2 ? { d2: true } : {}),
+      ...(it.note?.trim() ? { note: it.note.trim() } : {}),
+      ...(period ? { period } : {}),
+    });
+  }
+  return { ok: true, catalog: { vendors, groups, items } };
+}
+
+export function periodLabel(p: Period) {
+  const f = (s: string) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
+  return p.mode === "only" ? `${f(p.from)}~${f(p.until)}만` : `${f(p.from)}~${f(p.until)} 제외`;
+}
+
+// 기록에 남은 발주처 id로 묶기. 지금 목록에 없는(삭제된) 발주처는 맨 뒤에 id 그대로 묶는다.
+export function groupLinesByVendor<T extends { vendor: string }>(lines: T[], vendors: Vendor[]) {
+  const known = vendors
+    .map((v) => ({ vendor: v, lines: lines.filter((l) => l.vendor === v.id) }))
+    .filter((x) => x.lines.length > 0);
+  const knownIds = new Set(vendors.map((v) => v.id));
+  const unknownIds = [...new Set(lines.filter((l) => !knownIds.has(l.vendor)).map((l) => l.vendor))];
+  const unknown = unknownIds.map((id) => ({
+    vendor: { id, name: vendors.length ? "삭제된 발주처" : "…", method: "unknown" as Method, methodLabel: "" },
+    lines: lines.filter((l) => l.vendor === id),
+  }));
+  return [...known, ...unknown];
+}

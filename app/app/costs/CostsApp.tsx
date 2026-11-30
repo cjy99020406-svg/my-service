@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import AppHeader from "../AppHeader";
-import { BRANCHES, VENDORS, won, type Branch } from "../data";
+import { BRANCHES, groupLinesByVendor, won, type Branch } from "../data";
+import { useCatalog } from "../useCatalog";
 
 type Bucket = { total: number; orders: number; vendors: Record<string, number> };
 type Costs = { month: string; branches: Record<Branch, Bucket>; missing: { id: string; name: string }[] };
@@ -28,6 +29,7 @@ export default function CostsApp() {
   const [filter, setFilter] = useState<Filter>("전체");
   const [data, setData] = useState<Costs | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { catalog } = useCatalog();
 
   useEffect(() => {
     let cancelled = false;
@@ -67,7 +69,10 @@ export default function CostsApp() {
       for (const [v, amt] of Object.entries(bucket.vendors)) vendorTotals[v] = (vendorTotals[v] ?? 0) + amt;
     }
   }
-  const vendorRows = VENDORS.filter((v) => vendorTotals[v.id]).map((v) => ({ vendor: v, amount: vendorTotals[v.id] }));
+  const vendorRows = groupLinesByVendor(
+    Object.keys(vendorTotals).map((id) => ({ vendor: id })),
+    catalog?.vendors ?? [],
+  ).map((x) => ({ vendor: x.vendor, amount: vendorTotals[x.vendor.id] }));
   vendorRows.sort((a, b) => b.amount - a.amount);
   const branchMax = data ? Math.max(1, ...BRANCHES.map((b) => data.branches[b].total)) : 1;
 

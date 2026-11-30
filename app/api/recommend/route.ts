@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "../../lib/db";
-import { BRANCHES, DAY_NAMES, GROUPS, ITEMS, isActiveOn, type Branch, type OrderLine } from "../../app/data";
+import { loadCatalog } from "../../lib/catalog";
+import { BRANCHES, DAY_NAMES, isActiveOn, type Branch, type Catalog, type OrderLine } from "../../app/data";
 
 // AI 수량 추천 (service-prd.md Phase 4) — Gemini 사용
 // POST /api/recommend { branch, orderDate: "YYYY-MM-DD" }
@@ -92,11 +93,18 @@ export async function POST(req: Request) {
   if (typeof branch !== "string" || !BRANCHES.includes(branch as Branch)) return fail("지점을 골라 주세요.", 400);
   if (typeof orderDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) return fail("날짜가 올바르지 않아요.", 400);
 
+  let catalog: Catalog;
+  try {
+    catalog = (await loadCatalog()).catalog;
+  } catch (e) {
+    console.error(e);
+    return fail("품목 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.", 500);
+  }
   const day = weekday(orderDate);
-  const groups = GROUPS.filter((g) => g.days.includes(day));
+  const groups = catalog.groups.filter((g) => g.days.includes(day));
   const groupIds = new Set(groups.map((g) => g.id));
   const orderable = new Map(
-    ITEMS.filter((it) => groupIds.has(it.group) && isActiveOn(it, orderDate)).map((it) => [it.id, it]),
+    catalog.items.filter((it) => groupIds.has(it.group) && isActiveOn(it, orderDate)).map((it) => [it.id, it]),
   );
 
   // 최근 8주 이 지점 기록

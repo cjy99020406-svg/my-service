@@ -5,10 +5,11 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
 const TABS = [
-  { href: "/app", label: "발주 입력" },
+  { href: "/app", label: "발주" },
   { href: "/app/history", label: "기록" },
   { href: "/app/costs", label: "비용" },
   { href: "/app/prices", label: "단가" },
+  { href: "/app/manage", label: "관리" },
 ];
 
 // 본 서비스 공통 상단: 서비스 이름 + 화면 탭
@@ -22,7 +23,7 @@ export default function AppHeader({ right }: { right?: ReactNode }) {
         </Link>
         {right}
       </div>
-      <nav aria-label="화면" className="max-w-3xl mx-auto px-5 md:px-8 mt-2 grid grid-cols-4">
+      <nav aria-label="화면" className="max-w-3xl mx-auto px-5 md:px-8 mt-2 grid grid-cols-5">
         {TABS.map((t) => {
           const active = pathname === t.href;
           return (

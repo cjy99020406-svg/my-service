@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db, loadPriceRows } from "../../lib/db";
-import { BRANCHES, ITEMS, MAX_PRICE, type Branch, type OrderLine, type OrderRecord } from "../../app/data";
+import { loadCatalog } from "../../lib/catalog";
+import { BRANCHES, MAX_PRICE, type Branch, type OrderLine, type OrderRecord } from "../../app/data";
 
 // 발주 기록 API (service-prd.md Phase 2)
 // GET  /api/orders?branch=마곡점  → 최근 기록 목록 (branch 생략 시 전체)
@@ -9,7 +10,6 @@ import { BRANCHES, ITEMS, MAX_PRICE, type Branch, type OrderLine, type OrderReco
 
 export const dynamic = "force-dynamic";
 
-const ITEM_BY_ID = new Map(ITEMS.map((it) => [it.id, it]));
 
 type Row = { id: string; branch: Branch; order_date: string; items: OrderLine[]; created_at: Date };
 
@@ -65,7 +65,9 @@ export async function POST(req: Request) {
   // 품목 이름·발주처는 서버의 품목 목록 기준으로 다시 채운다
   const prices: Record<string, number> = {};
   const variable = new Set<string>();
+  let ITEM_BY_ID: Map<string, { name: string; vendor: string }>;
   try {
+    ITEM_BY_ID = new Map((await loadCatalog()).catalog.items.map((it) => [it.id, it]));
     for (const r of await loadPriceRows()) {
       if (r.price !== null) prices[r.item_id] = r.price;
       if (r.variable) variable.add(r.item_id);

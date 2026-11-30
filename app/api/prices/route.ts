@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db, loadPriceInfo, loadPriceRows } from "../../lib/db";
-import { ITEMS, MAX_PRICE } from "../../app/data";
+import { loadCatalog } from "../../lib/catalog";
+import { MAX_PRICE } from "../../app/data";
 
 // 품목 단가 API (service-prd.md Phase 3) — 세 지점 공통
 // GET → { prices: { [itemId]: 원 }, variable: [itemId...] }
@@ -9,7 +10,6 @@ import { ITEMS, MAX_PRICE } from "../../app/data";
 
 export const dynamic = "force-dynamic";
 
-const ITEM_IDS = new Set(ITEMS.map((it) => it.id));
 
 export async function GET() {
   try {
@@ -32,6 +32,13 @@ export async function PUT(req: Request) {
     return NextResponse.json({ error: "단가 정보가 없어요." }, { status: 400 });
   }
 
+  let ITEM_IDS: Set<string>;
+  try {
+    ITEM_IDS = new Set((await loadCatalog()).catalog.items.map((it) => it.id));
+  } catch (e) {
+    console.error(e);
+    return NextResponse.json({ error: "단가를 저장하지 못했어요. 잠시 후 다시 시도해 주세요." }, { status: 500 });
+  }
   const priceChanges = new Map<string, number | null>();
   for (const [id, raw] of Object.entries(priceIn)) {
     if (!ITEM_IDS.has(id)) continue;

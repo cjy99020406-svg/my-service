@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import AppHeader from "../AppHeader";
-import { BRANCHES, DAY_NAMES, STORAGE_KEY, VENDORS, orderTotal, won, type Branch, type OrderRecord } from "../data";
+import { BRANCHES, DAY_NAMES, STORAGE_KEY, groupLinesByVendor, orderTotal, won, type Branch, type OrderRecord } from "../data";
+import { useCatalog } from "../useCatalog";
 import { usePrices } from "../usePrices";
 
 type Filter = Branch | "전체";
@@ -38,6 +39,7 @@ export default function HistoryApp() {
   const [openId, setOpenId] = useState<number | null>(null);
   const [reload, setReload] = useState(0);
   const { prices, variable } = usePrices();
+  const { catalog } = useCatalog();
   // 단가 고치기 (거래명세서 받은 뒤 실제 금액으로)
   const [editId, setEditId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState<Record<string, string>>({});
@@ -198,10 +200,7 @@ export default function HistoryApp() {
             {orders.map((o) => {
               const open = openId === o.id;
               const editing = editId === o.id;
-              const vendors = VENDORS.map((v) => ({
-                vendor: v,
-                lines: o.items.filter((it) => it.vendor === v.id),
-              })).filter((x) => x.lines.length > 0);
+              const vendors = groupLinesByVendor(o.items, catalog?.vendors ?? []);
               return (
                 <li key={o.id} className="bg-surface border border-line rounded-[var(--radius)]">
                   <button
