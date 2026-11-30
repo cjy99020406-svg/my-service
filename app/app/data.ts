@@ -194,11 +194,11 @@ export const ITEMS: Item[] = [
   ]),
 
   // 육류
-  ...list("meat", "seryun", "세륜미트커머스", ["돈지방", "우민찌", "우삼겹", "부채큐브", "부채커팅"]),
+  ...list("meat", "seryun", "세륜미트커머스", ["돈지방", "우사태", "우삼겹", "부채큐브", "부채커팅"]),
   ...list("meat", "choram", "초램 에프앤비", ["양고기"]),
 
   // 파스타용기
-  ...list("pasta-box", "happypack", undefined, [{ name: "파스타용기", note: "일수+1" }]),
+  ...list("pasta-box", "happypack", undefined, [{ name: "파스타용기", note: "1박스 300개입 · 일수+1" }]),
 
   // 음료
   ...list("drink", "lotte", undefined, ["펩시", "펩시제로", "칠성사이다", "칠성제로"]),
@@ -244,3 +244,14 @@ export function orderTotal(items: OrderLine[], prices: PriceMap) {
   }
   return { total, missing };
 }
+
+// 처음 한 번 채워 넣는 기본 단가 (원, 발주 단위 1개당). 서버가 첫 실행 때 한 번만 넣고,
+// 이후엔 단가 화면에서 바꾼 값이 우선한다. (2026-11-30 점장 제공)
+export const DEFAULT_PRICES: Record<string, number> = {
+  "happypack:파스타용기": 76_000, // 2박스 152,000원 → 1박스(300개입)
+  "seryun:돈지방": 2_000,
+  "seryun:우사태": 14_700,
+  "seryun:우삼겹": 12_000,
+  "seryun:부채큐브": 27_000, // 부채살
+  "seryun:부채커팅": 27_000, // 부채살
+};
