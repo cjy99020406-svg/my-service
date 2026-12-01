@@ -44,6 +44,18 @@ async function ensureSchema(sql: Sql) {
   await sql`alter table public.item_prices add column if not exists variable boolean not null default false`;
   await sql`alter table public.item_prices alter column price drop not null`;
 
+  // Phase 6: 다른 발주처 가격 (CJ ↔ 식봄 비교)
+  await sql`
+    create table if not exists public.vendor_prices (
+      item_id text not null,
+      vendor_id text not null,
+      price integer not null check (price >= 0),
+      updated_at timestamptz not null default now(),
+      primary key (item_id, vendor_id)
+    )
+  `;
+  await sql`alter table public.vendor_prices enable row level security`;
+
   // 기본 단가: 표시(app_meta)가 없을 때 딱 한 번, 단가가 비어 있는 품목에만 넣는다.
   // 한 번 넣은 뒤엔 단가 화면에서 지우거나 바꿔도 다시 채우지 않는다.
   await sql`create table if not exists public.app_meta (key text primary key, value text)`;
@@ -75,9 +87,19 @@ export async function loadPrices(): Promise<Record<string, number>> {
 }
 
 // 화면에 보낼 형태: { prices: {id: 원}, variable: [id...] }
+export async function loadComparePrices(): Promise<Record<string, Record<string, number>>> {
+  const sql = await db();
+  const rows = await sql<{ item_id: string; vendor_id: string; price: number }[]>`
+    select item_id, vendor_id, price from public.vendor_prices`;
+  const out: Record<string, Record<string, number>> = {};
+  for (const r of rows) (out[r.item_id] ??= {})[r.vendor_id] = r.price;
+  return out;
+}
+
 export async function loadPriceInfo() {
-  const rows = await loadPriceRows();
+  const [rows, compare] = await Promise.all([loadPriceRows(), loadComparePrices()]);
   return {
+    compare,
     prices: Object.fromEntries(rows.filter((r) => r.price !== null).map((r) => [r.item_id, r.price])),
     variable: rows.filter((r) => r.variable).map((r) => r.item_id),
   };

@@ -474,6 +474,7 @@ function VendorsTab({ draft, update, openId, setOpenId }: TabProps) {
                   <span className="block text-xs text-muted break-keep">
                     {v.methodLabel || METHOD_OPTIONS.find((m) => m.value === v.method)?.label} · 품목 {n}개
                     {v.link && " · 링크 있음"}
+                    {v.searchUrl && " · 검색 주소 있음"}
                   </span>
                 </span>
                 <span className="text-sm text-muted shrink-0">{open ? "닫기" : "고치기"}</span>
@@ -512,6 +513,20 @@ function VendorsTab({ draft, update, openId, setOpenId }: TabProps) {
                       inputMode="url"
                       className={input}
                     />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className={label}>검색 주소 (선택, 품목 &lsquo;찾기&rsquo; 버튼용)</span>
+                    <input
+                      value={v.searchUrl ?? ""}
+                      onChange={(e) => set({ searchUrl: e.target.value || undefined })}
+                      placeholder="https://…?keyword={q}"
+                      inputMode="url"
+                      className={input}
+                    />
+                    <span className="text-xs text-muted break-keep">
+                      사이트에서 아무 품목이나 검색한 뒤 주소창 주소를 붙여넣고, 검색어 부분을 {"{q}"}로 바꿔요. 비워 두면
+                      &lsquo;찾기&rsquo;가 품목 이름을 복사하고 위 링크를 열어요.
+                    </span>
                   </label>
                   <div className="flex justify-between items-center gap-2">
                     <button

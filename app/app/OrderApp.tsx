@@ -10,6 +10,9 @@ import {
   BRANCHES,
   DAY_NAMES,
   isActiveOn,
+  COMPARE_VENDORS,
+  compareVendorsFor,
+  searchLink,
   STORAGE_KEY,
   orderTotal,
   qtyText,
@@ -24,10 +27,16 @@ import {
 
 
 // price: 변동 단가 품목에 이번 발주용으로 넣은 단가
-type Saved = { branch: Branch; qty: Record<string, number>; price?: Record<string, number> };
+// via: 이번 발주에서만 더 싼 다른 발주처로 옮긴 품목 (Phase 6)
+type Saved = {
+  branch: Branch;
+  qty: Record<string, number>;
+  price?: Record<string, number>;
+  via?: Record<string, string>;
+};
 
 function loadSaved(): Saved {
-  const empty: Saved = { branch: "마곡점", qty: {}, price: {} };
+  const empty: Saved = { branch: "마곡점", qty: {}, price: {}, via: {} };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return empty;
@@ -36,6 +45,7 @@ function loadSaved(): Saved {
       branch: saved.branch && BRANCHES.includes(saved.branch) ? saved.branch : empty.branch,
       qty: saved.qty && typeof saved.qty === "object" ? saved.qty : {},
       price: saved.price && typeof saved.price === "object" ? saved.price : {},
+      via: saved.via && typeof saved.via === "object" ? saved.via : {},
     };
   } catch {
     return empty;
@@ -133,13 +143,14 @@ function OrderView({ catalog }: { catalog: Catalog }) {
   const [branch, setBranch] = useState<Branch>(initial.branch);
   const [qty, setQty] = useState<Record<string, number>>(initial.qty);
   const [priceOverride, setPriceOverride] = useState<Record<string, number>>(initial.price ?? {});
+  const [via, setVia] = useState<Record<string, string>>(initial.via ?? {});
   const [now, setNow] = useState<Date>(() => new Date());
   const [dayOverride, setDayOverride] = useState<number | null>(null);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [copied, setCopied] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [onlyEntered, setOnlyEntered] = useState(false);
-  const { prices: savedPrices, variable } = usePrices();
+  const { prices: savedPrices, variable, compare } = usePrices();
   // 예상 금액에 쓰는 단가: 변동 단가 품목은 이번에 넣은 값 우선
   const prices = useMemo(() => {
     const p = { ...savedPrices };
@@ -167,11 +178,11 @@ function OrderView({ catalog }: { catalog: Catalog }) {
   // 바뀔 때마다 저장
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ branch, qty, price: priceOverride } satisfies Saved));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ branch, qty, price: priceOverride, via } satisfies Saved));
     } catch {
       // 무시
     }
-  }, [branch, qty, priceOverride]);
+  }, [branch, qty, priceOverride, via]);
 
   const realDay = now.getDay();
   const day = dayOverride ?? realDay;
@@ -197,18 +208,70 @@ function OrderView({ catalog }: { catalog: Catalog }) {
   const activeItems = ITEMS.filter((it) => isActiveOn(it, isoOrderDate));
   const entered = activeItems.filter((it) => (qty[it.id] ?? 0) > 0);
 
+  // Phase 6: CJ↔식봄 중 이번 발주에서 옮긴 곳 (그곳 가격이 있을 때만 유효)
+  const vendorOf = (it: Item) => {
+    const to = via[it.id];
+    return to && compareVendorsFor(it.vendor).includes(to) && compare[it.id]?.[to] !== undefined ? to : it.vendor;
+  };
+  // 이 품목을 발주처별로 살 때 가격 { vendorId: 원 }
+  const priceOptions = (it: Item): Record<string, number> => {
+    const out: Record<string, number> = { ...(compare[it.id] ?? {}) };
+    if (prices[it.id] !== undefined) out[it.vendor] = prices[it.id];
+    return out;
+  };
   const byVendor = VENDORS.map((v) => ({
     vendor: v,
     lines: entered
-      .filter((it) => it.vendor === v.id)
-      .map((it) => ({ id: it.id, name: it.name, vendor: it.vendor, qty: qty[it.id], unit: it.unit })),
+      .filter((it) => vendorOf(it) === v.id)
+      .map((it) => {
+        const moved = vendorOf(it) !== it.vendor;
+        const opts = priceOptions(it);
+        const here = opts[v.id];
+        // 더 싼 다른 곳
+        let cheaper: { vendor: string; save: number } | null = null;
+        if (here !== undefined && COMPARE_VENDORS.includes(v.id)) {
+          for (const [ov, p] of Object.entries(opts)) {
+            if (ov !== v.id && p < here && (!cheaper || (here - p) * qty[it.id] > cheaper.save))
+              cheaper = { vendor: ov, save: (here - p) * qty[it.id] };
+          }
+        }
+        return {
+          id: it.id,
+          name: it.name,
+          vendor: v.id,
+          qty: qty[it.id],
+          unit: it.unit,
+          ...(moved ? { price: here } : {}),
+          home: it.vendor,
+          moved,
+          cheaper,
+        };
+      }),
   })).filter((x) => x.lines.length > 0);
+  const suggestions = byVendor.flatMap((x) => x.lines.filter((l) => l.cheaper));
+  const totalSave = suggestions.reduce((a, l) => a + l.cheaper!.save, 0);
+  const moveTo = (itemId: string, home: string, to: string) =>
+    setVia((prev) => {
+      const next = { ...prev };
+      if (to === home) delete next[itemId];
+      else next[itemId] = to;
+      return next;
+    });
+  const vendorShort = (id: string) => (VENDORS.find((v) => v.id === id)?.name ?? id).replace(/ \(.+\)$/, "");
+  const findName = async (name: string) => {
+    try {
+      await navigator.clipboard.writeText(name);
+    } catch {
+      // 복사가 막혀도 사이트는 열린다
+    }
+  };
 
   const reset = () => {
     if (entered.length === 0) return;
     if (confirm("입력한 수량을 모두 지울까요?")) {
       setQty({});
       setPriceOverride({});
+      setVia({});
     }
   };
 
@@ -229,12 +292,14 @@ function OrderView({ catalog }: { catalog: Catalog }) {
           prices: Object.fromEntries(
             Object.entries(priceOverride).filter(([id]) => variable.has(id) && (qty[id] ?? 0) > 0),
           ),
+          via: Object.fromEntries(entered.filter((it) => vendorOf(it) !== it.vendor).map((it) => [it.id, vendorOf(it)])),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? "저장하지 못했어요.");
       setQty({});
       setPriceOverride({});
+      setVia({});
       setSaveMsg({ ok: true, text: `${branch} ${formatDate(orderDate)} 발주를 저장했어요.` });
     } catch (e) {
       setSaveMsg({
@@ -504,6 +569,21 @@ function OrderView({ catalog }: { catalog: Catalog }) {
             </div>
           ) : (
             <div className="mt-4 flex flex-col gap-3">
+              {suggestions.length > 0 && (
+                <div className="border-2 border-accent rounded-[var(--radius)] p-4 flex flex-col gap-2">
+                  <p className="font-bold text-accent break-keep">
+                    {suggestions.length}개 품목을 더 싼 곳으로 바꾸면 {won(totalSave)} 아껴요
+                  </p>
+                  <p className="text-sm text-muted break-keep">단가 화면에 적어 둔 CJ·식봄 가격 기준이에요.</p>
+                  <button
+                    type="button"
+                    onClick={() => suggestions.forEach((l) => moveTo(l.id, l.home, l.cheaper!.vendor))}
+                    className="h-11 bg-accent text-on-accent rounded-[var(--radius)] font-semibold"
+                  >
+                    싼 곳으로 모두 옮기기
+                  </button>
+                </div>
+              )}
               {byVendor.map(({ vendor, lines }) => {
                 const sms = vendor.method === "sms" ? buildSms(branch, orderDate, lines) : null;
                 return (
@@ -537,13 +617,64 @@ function OrderView({ catalog }: { catalog: Catalog }) {
                     ) : (
                       <>
                         <ul className="mt-3 divide-y divide-line">
-                          {lines.map((l) => (
-                            <li key={l.name} className="py-2 flex justify-between gap-3 text-sm">
-                              <span>{l.name}</span>
-                              <span className="tabular-nums font-semibold">{qtyText(l.qty, l.unit)}</span>
-                            </li>
-                          ))}
+                          {lines.map((l) => {
+                            const search = searchLink(vendor, l.name);
+                            const findHref = search ?? vendor.link;
+                            return (
+                              <li key={l.id} className="py-2 text-sm flex flex-col gap-1">
+                                <div className="flex justify-between gap-3">
+                                  <span className="min-w-0 break-keep">
+                                    {l.name}
+                                    {l.moved && (
+                                      <span className="ml-1.5 text-xs border border-line text-muted rounded px-1 py-0.5">
+                                        {vendorShort(l.home)}에서 옮김
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="tabular-nums font-semibold shrink-0">{qtyText(l.qty, l.unit)}</span>
+                                </div>
+                                {(l.cheaper || l.moved || findHref) && (
+                                  <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                                    {l.cheaper && (
+                                      <button
+                                        type="button"
+                                        onClick={() => moveTo(l.id, l.home, l.cheaper!.vendor)}
+                                        className="text-accent font-semibold underline underline-offset-2"
+                                      >
+                                        {vendorShort(l.cheaper.vendor)}이 {won(l.cheaper.save)} 싸요 · 옮기기
+                                      </button>
+                                    )}
+                                    {l.moved && !l.cheaper && (
+                                      <button
+                                        type="button"
+                                        onClick={() => moveTo(l.id, l.home, l.home)}
+                                        className="text-muted underline underline-offset-2"
+                                      >
+                                        원래대로
+                                      </button>
+                                    )}
+                                    {findHref && (
+                                      <a
+                                        href={findHref}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        onClick={() => !search && findName(l.name)}
+                                        className="inline-flex items-center h-8 border border-line rounded-[var(--radius)] px-2.5 font-semibold"
+                                      >
+                                        {vendorShort(vendor.id)}에서 찾기 ↗
+                                      </a>
+                                    )}
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
                         </ul>
+                        {vendor.link && !vendor.searchUrl && lines.length > 0 && (
+                          <p className="mt-2 text-xs text-muted break-keep">
+                            &lsquo;찾기&rsquo;를 누르면 품목 이름이 복사돼요. 사이트 검색창에 붙여넣으세요.
+                          </p>
+                        )}
                         {vendor.link && (
                           <a
                             href={vendor.link}

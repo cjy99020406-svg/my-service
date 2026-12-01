@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { db, loadPriceRows } from "../../lib/db";
+import { db, loadComparePrices, loadPriceRows } from "../../lib/db";
 import { loadCatalog } from "../../lib/catalog";
-import { BRANCHES, MAX_PRICE, type Branch, type OrderLine, type OrderRecord } from "../../app/data";
+import { BRANCHES, MAX_PRICE, compareVendorsFor, type Branch, type OrderLine, type OrderRecord } from "../../app/data";
 
 // 발주 기록 API (service-prd.md Phase 2)
 // GET  /api/orders?branch=마곡점  → 최근 기록 목록 (branch 생략 시 전체)
@@ -57,6 +57,9 @@ export async function POST(req: Request) {
   }
   const { branch, orderDate, qty } = body;
   const priceIn = (body as { prices?: unknown }).prices;
+  // Phase 6: 이번 발주에서만 더 싼 다른 발주처로 옮긴 품목 { itemId: vendorId }
+  const viaIn = (body as { via?: unknown }).via;
+  const via = viaIn && typeof viaIn === "object" && !Array.isArray(viaIn) ? (viaIn as Record<string, unknown>) : {};
   if (typeof branch !== "string" || !BRANCHES.includes(branch as Branch)) return fail("지점을 골라 주세요.");
   if (typeof orderDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(orderDate) || isNaN(Date.parse(orderDate)))
     return fail("발주 날짜가 올바르지 않아요.");
@@ -65,9 +68,11 @@ export async function POST(req: Request) {
   // 품목 이름·발주처는 서버의 품목 목록 기준으로 다시 채운다
   const prices: Record<string, number> = {};
   const variable = new Set<string>();
+  let compare: Record<string, Record<string, number>> = {};
   let ITEM_BY_ID: Map<string, { name: string; vendor: string; unit?: string }>;
   try {
     ITEM_BY_ID = new Map((await loadCatalog()).catalog.items.map((it) => [it.id, it]));
+    compare = await loadComparePrices();
     for (const r of await loadPriceRows()) {
       if (r.price !== null) prices[r.item_id] = r.price;
       if (r.variable) variable.add(r.item_id);
@@ -77,6 +82,7 @@ export async function POST(req: Request) {
     return fail("저장하지 못했어요. 잠시 후 다시 시도해 주세요.", 500);
   }
   const items: OrderLine[] = [];
+  const moved = new Set<string>();
   for (const [id, raw] of Object.entries(qty as Record<string, unknown>)) {
     const it = ITEM_BY_ID.get(id);
     const n = typeof raw === "number" ? Math.floor(raw) : NaN;
@@ -90,10 +96,16 @@ export async function POST(req: Request) {
     } else if (prices[id] !== undefined) {
       line.price = prices[id]; // 저장 시점 단가를 함께 남긴다
     }
+    const to = via[id];
+    if (typeof to === "string" && compareVendorsFor(it.vendor).includes(to) && compare[id]?.[to] !== undefined) {
+      line.vendor = to; // 더 싼 곳으로 옮김: 그 발주처와 그곳 가격으로 기록
+      line.price = compare[id][to];
+      moved.add(id);
+    }
     items.push(line);
   }
   // 변동 단가 품목은 이번에 쓴 단가를 다음 발주의 기본값으로 남긴다
-  const lastPrices = items.filter((l) => variable.has(l.id) && l.price !== undefined && l.price !== prices[l.id]);
+  const lastPrices = items.filter((l) => variable.has(l.id) && !moved.has(l.id) && l.price !== undefined && l.price !== prices[l.id]);
   if (items.length === 0) return fail("수량을 넣은 품목이 없어요.");
 
   try {

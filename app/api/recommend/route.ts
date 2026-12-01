@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { db } from "../../lib/db";
 import { loadCatalog } from "../../lib/catalog";
+import { GeminiError, generateJson } from "../../lib/gemini";
 import { BRANCHES, DAY_NAMES, isActiveOn, type Branch, type Catalog, type OrderLine } from "../../app/data";
 
 // AI 수량 추천 (service-prd.md Phase 4) — Gemini 사용
 // POST /api/recommend { branch, orderDate: "YYYY-MM-DD" }
 // → { recommendations: [{ id, qty, reason }], basedOn: 기록 건수 } 또는 { recommendations: [], notice }
 //
-// 다른 AI로 바꾸고 싶으면 아래 askGemini 함수만 교체하면 된다.
+// 다른 AI로 바꾸고 싶으면 app/lib/gemini.ts 의 generateJson만 교체하면 된다.
 // 키(GEMINI_API_KEY)는 서버 환경변수에서만 읽는다. 화면 코드·NEXT_PUBLIC_ 변수에 넣지 않는다.
 
 export const dynamic = "force-dynamic";
@@ -33,58 +34,14 @@ function weekday(iso: string) {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
-// 기본 모델이 붐비면(503·429) 가벼운 모델로 한 번 더 시도한다
-const MODELS = [process.env.GEMINI_MODEL || "gemini-flash-latest", "gemini-flash-lite-latest"];
-
-async function askGemini(prompt: string): Promise<Rec[]> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw Object.assign(new Error("no key"), { code: "NO_KEY" });
-  const base = process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com"; // 테스트용으로만 바꾼다
-  let lastError: Error | null = null;
-  for (const model of [...new Set(MODELS)]) {
-    const res = await fetch(`${base}/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      signal: AbortSignal.timeout(12_000),
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "ARRAY",
-            items: {
-              type: "OBJECT",
-              properties: {
-                id: { type: "STRING" },
-                qty: { type: "INTEGER" },
-                reason: { type: "STRING" },
-              },
-              required: ["id", "qty", "reason"],
-            },
-          },
-        },
-      }),
-    }).catch((e: Error) => e);
-    if (res instanceof Error) {
-      lastError = res; // 시간 초과 등 → 다음 모델
-      continue;
-    }
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      lastError = Object.assign(new Error(`gemini ${model} ${res.status}: ${text.slice(0, 300)}`), { code: "AI_FAIL" });
-      if (res.status === 503 || res.status === 429 || res.status >= 500) continue;
-      throw lastError;
-    }
-    const data = await res.json();
-    const text: string =
-      data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("") ?? "";
-    const parsed = JSON.parse(text);
-    if (!Array.isArray(parsed)) throw Object.assign(new Error("not array"), { code: "AI_FAIL" });
-    return parsed;
-  }
-  throw Object.assign(lastError ?? new Error("AI 실패"), { code: "AI_FAIL" });
-}
+const REC_SCHEMA = {
+  type: "ARRAY",
+  items: {
+    type: "OBJECT",
+    properties: { id: { type: "STRING" }, qty: { type: "INTEGER" }, reason: { type: "STRING" } },
+    required: ["id", "qty", "reason"],
+  },
+};
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
@@ -180,9 +137,10 @@ ${itemLines}
 
   let raw: Rec[];
   try {
-    raw = await askGemini(prompt);
+    raw = await generateJson<Rec[]>([{ text: prompt }], REC_SCHEMA);
+    if (!Array.isArray(raw)) throw new GeminiError("not array", "AI_FAIL");
   } catch (e) {
-    const code = (e as { code?: string }).code;
+    const code = e instanceof GeminiError ? e.code : "AI_FAIL";
     console.error(e);
     if (code === "NO_KEY") return fail("AI 키가 아직 설정되지 않았어요. 관리자에게 알려 주세요.", 503);
     return fail("AI 추천을 받지 못했어요. 잠시 후 다시 시도해 주세요.", 502);

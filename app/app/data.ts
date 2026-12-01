@@ -14,6 +14,7 @@ export type Vendor = {
   method: Method;
   methodLabel: string;
   link?: string;
+  searchUrl?: string; // 검색 주소. {q} 자리에 품목 이름이 들어간다 (Phase 6)
 };
 
 export const VENDORS: Vendor[] = [
@@ -304,6 +305,8 @@ export function validateCatalog(raw: unknown): { ok: true; catalog: Catalog } | 
     if (!isStr(v.methodLabel ?? "", 40, true)) return { ok: false, error: `${v.name}: 방식 메모가 너무 길어요.` };
     if (v.link && !(isStr(v.link, 500) && /^https?:\/\//.test(v.link)))
       return { ok: false, error: `${v.name}: 링크는 https:// 로 시작해야 해요.` };
+    if (v.searchUrl && !(isStr(v.searchUrl, 500) && /^https?:\/\//.test(v.searchUrl) && v.searchUrl.includes("{q}")))
+      return { ok: false, error: `${v.name}: 검색 주소는 https:// 로 시작하고 검색어 자리에 {q}가 있어야 해요.` };
     vIds.add(v.id);
     vendors.push({
       id: v.id,
@@ -311,6 +314,7 @@ export function validateCatalog(raw: unknown): { ok: true; catalog: Catalog } | 
       method: v.method,
       methodLabel: (v.methodLabel ?? "").trim() || METHOD_OPTIONS.find((m) => m.value === v.method)!.label,
       ...(v.link ? { link: v.link.trim() } : {}),
+      ...(v.searchUrl ? { searchUrl: v.searchUrl.trim() } : {}),
     });
   }
 
@@ -391,4 +395,38 @@ export function groupLinesByVendor<T extends { vendor: string }>(lines: T[], ven
     lines: lines.filter((l) => l.vendor === id),
   }));
   return [...known, ...unknown];
+}
+
+// ---------- Phase 6: CJ ↔ 식봄 가격 비교 ----------
+
+// 서로 가격을 비교하는 발주처들. 이 중 하나에서 사는 품목은 다른 곳 가격을 따로 적어 둘 수 있다.
+export const COMPARE_VENDORS = ["cj", "sikbom"];
+
+// 품목별 다른 발주처 가격: { itemId: { vendorId: 원 } }
+export type ComparePrices = Record<string, Record<string, number>>;
+
+// 이 품목과 비교할 다른 발주처 id들
+export function compareVendorsFor(vendor: string) {
+  return COMPARE_VENDORS.includes(vendor) ? COMPARE_VENDORS.filter((v) => v !== vendor) : [];
+}
+
+// 지금 발주처보다 싼 다른 곳 (없으면 null). 둘 중 하나라도 가격이 없으면 비교하지 않는다.
+export function cheaperAlternative(
+  itemId: string,
+  vendor: string,
+  ownPrice: number | undefined,
+  compare: ComparePrices,
+): { vendor: string; price: number; save: number } | null {
+  if (ownPrice === undefined) return null;
+  let best: { vendor: string; price: number; save: number } | null = null;
+  for (const v of compareVendorsFor(vendor)) {
+    const p = compare[itemId]?.[v];
+    if (p !== undefined && p < ownPrice && (!best || p < best.price)) best = { vendor: v, price: p, save: ownPrice - p };
+  }
+  return best;
+}
+
+// 품목 찾기 주소: 검색 주소가 있으면 그 주소, 없으면 null (링크를 열고 이름을 복사)
+export function searchLink(v: Vendor | undefined, name: string) {
+  return v?.searchUrl ? v.searchUrl.replace("{q}", encodeURIComponent(name)) : null;
 }
