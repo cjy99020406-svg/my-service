@@ -4,7 +4,7 @@ import { GeminiError, generateJson } from "../../lib/gemini";
 import { COMPARE_VENDORS, MAX_PRICE } from "../../app/data";
 
 // 명세서·주문내역 사진으로 단가 읽기 (service-prd.md Phase 6 B)
-// POST { image: "data:image/jpeg;base64,…", vendorId }
+// POST { image: "data:image/jpeg;base64,…", vendorId }  또는  { text: 주문내역을 복사한 글자, vendorId }
 // → { lines: [{ read: 사진에 적힌 이름, price: 단가, itemId: 짝지은 우리 품목 id | null }] }
 // 사진은 Gemini에 보내 읽기만 하고 어디에도 저장하지 않는다.
 
@@ -27,10 +27,11 @@ const SCHEMA = {
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const image = body?.image;
+  const text = typeof body?.text === "string" ? body.text.trim().slice(0, 30_000) : "";
   const vendorId = body?.vendorId;
   const m = typeof image === "string" ? /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image) : null;
-  if (!m) return NextResponse.json({ error: "사진을 읽지 못했어요. 다시 골라 주세요." }, { status: 400 });
-  if (image.length > MAX_IMAGE_CHARS) return NextResponse.json({ error: "사진이 너무 커요." }, { status: 413 });
+  if (!m && !text) return NextResponse.json({ error: "사진을 고르거나 주문내역 글자를 붙여넣어 주세요." }, { status: 400 });
+  if (m && image.length > MAX_IMAGE_CHARS) return NextResponse.json({ error: "사진이 너무 커요." }, { status: 413 });
 
   let catalog;
   try {
@@ -55,8 +56,12 @@ export async function POST(req: Request) {
     })
     .join("\n");
 
-  const prompt = `이 사진은 식자재 업체 "${vendor.name}"의 거래명세서, 영수증 또는 주문내역 화면이야.
-사진에 적힌 상품마다 상품명과 "단가"(1개·1kg·1박스 같은 1단위 가격, 원)를 읽어 줘. 합계·공급가액·부가세 금액이 아니라 단가야. 단가 칸이 없으면 금액을 수량으로 나눠.
+  const what = m ? "이 사진은" : "아래 [주문내역 글자]는 화면에서 복사한 것으로, 칸 사이 띄어쓰기가 사라져 숫자가 붙어 있을 수 있어. 이것은";
+  const prompt = `${what} 식자재 업체 "${vendor.name}"의 거래명세서, 영수증 또는 주문내역이야.
+상품마다 상품명과 "부가세 포함 1단위 가격"(원)을 구해 줘. 1단위는 1개·1kg·1박스처럼 주문 수량 1개야.
+- 부가세 칸이 있으면 (공급가 + 부가세) ÷ 수량, 즉 합계 ÷ 수량으로 구해. 부가세가 0이면 단가 그대로.
+- 숫자가 붙어 있으면 "수량 × 단가 = 공급가", "공급가 + 부가세 = 합계"가 맞도록 끊어 읽어. (예: 수량 칸이 "44"로 붙어 있으면 주문 4, 확정 4)
+- 배송비·소계·합계 줄은 상품이 아니니 빼.
 그리고 아래 우리 품목 목록에서 같은 상품을 찾아 key에 그 번호(예: k3)를 적어. 같은 상품이 없으면 key는 빈 문자열.
 
 [우리 품목 목록]
@@ -70,7 +75,9 @@ ${list}
   let raw: Raw[];
   try {
     raw = await generateJson<Raw[]>(
-      [{ text: prompt }, { inline_data: { mime_type: m[1], data: m[2] } }],
+      m
+        ? [{ text: prompt }, { inline_data: { mime_type: m[1], data: m[2] } }]
+        : [{ text: `${prompt}\n\n[주문내역 글자]\n${text}` }],
       SCHEMA,
       25_000,
     );
@@ -79,7 +86,10 @@ ${list}
     console.error(e);
     if (e instanceof GeminiError && e.code === "NO_KEY")
       return NextResponse.json({ error: "AI 키가 아직 설정되지 않았어요. 관리자에게 알려 주세요." }, { status: 503 });
-    return NextResponse.json({ error: "사진을 읽지 못했어요. 글씨가 잘 보이게 다시 찍어 주세요." }, { status: 502 });
+    return NextResponse.json(
+      { error: m ? "사진을 읽지 못했어요. 글씨가 잘 보이게 다시 찍어 주세요." : "주문내역을 읽지 못했어요. 잠시 후 다시 해 주세요." },
+      { status: 502 },
+    );
   }
 
   const lines = raw

@@ -38,6 +38,7 @@ export default function PhotoImport({ catalog, onApply }: { catalog: Catalog; on
   const [state, setState] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  const [pasted, setPasted] = useState("");
 
   // 이 발주처에서 살 수 있는 품목 (CJ·식봄은 서로 비교 품목 포함)
   const candidates = catalog.items.filter(
@@ -46,15 +47,18 @@ export default function PhotoImport({ catalog, onApply }: { catalog: Catalog; on
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
+    await read(async () => ({ image: await shrink(file) }));
+  };
+
+  const read = async (payload: () => Promise<{ image?: string; text?: string }>) => {
     setState("loading");
     setError(null);
     setLines([]);
     try {
-      const image = await shrink(file);
       const res = await fetch("/api/extract-prices", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image, vendorId }),
+        body: JSON.stringify({ ...(await payload()), vendorId }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error ?? "사진을 읽지 못했어요.");
@@ -94,7 +98,7 @@ export default function PhotoImport({ catalog, onApply }: { catalog: Catalog; on
         onClick={() => setOpen(true)}
         className="h-12 border border-ink rounded-[var(--radius)] bg-surface font-semibold"
       >
-        명세서·주문내역 사진으로 단가 넣기
+        명세서·주문내역으로 단가 넣기 (사진·붙여넣기)
       </button>
     );
   }
@@ -102,13 +106,14 @@ export default function PhotoImport({ catalog, onApply }: { catalog: Catalog; on
   return (
     <section className="bg-surface border border-ink rounded-[var(--radius)] p-4 flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-bold">사진으로 단가 넣기</h2>
+        <h2 className="font-bold">사진·주문내역으로 단가 넣기</h2>
         <button type="button" onClick={() => setOpen(false)} className="text-sm text-muted">
           닫기
         </button>
       </div>
       <p className="text-sm text-muted break-keep">
-        거래명세서나 주문 앱 화면을 찍으면 AI가 품목과 단가를 읽어요. 확인한 뒤 채우고, 아래 저장을 눌러 주세요.
+        거래명세서나 주문 화면을 찍거나, 주문내역 글자를 복사해 붙여넣으면 AI가 품목과 단가(부가세 포함)를 읽어요.
+        확인한 뒤 채우고, 아래 저장을 눌러 주세요.
       </p>
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-semibold">어느 곳 사진인가요?</span>
@@ -145,6 +150,24 @@ export default function PhotoImport({ catalog, onApply }: { catalog: Catalog; on
           }}
         />
       </label>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-semibold">또는 주문내역 글자 붙여넣기</span>
+        <textarea
+          value={pasted}
+          onChange={(e) => setPasted(e.target.value)}
+          rows={4}
+          placeholder="사이트 주문내역 화면을 길게 눌러 전체 선택 → 복사 → 여기에 붙여넣기"
+          className="border border-line rounded-[var(--radius)] bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+        />
+        <button
+          type="button"
+          disabled={!pasted.trim() || state === "loading"}
+          onClick={() => read(async () => ({ text: pasted }))}
+          className="h-11 border border-ink rounded-[var(--radius)] font-semibold disabled:opacity-40"
+        >
+          {state === "loading" ? "AI가 읽는 중…" : "붙여넣은 글자 읽기"}
+        </button>
+      </div>
       {error && <p className="text-sm text-accent font-semibold break-keep">{error}</p>}
 
       {lines.length > 0 && (

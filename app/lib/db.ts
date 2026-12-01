@@ -60,6 +60,19 @@ async function ensureSchema(sql: Sql) {
   // 한 번 넣은 뒤엔 단가 화면에서 지우거나 바꿔도 다시 채우지 않는다.
   await sql`create table if not exists public.app_meta (key text primary key, value text)`;
   await sql`alter table public.app_meta enable row level security`;
+  // 2026-12-01 서초점 CJ 푸드넷 주문내역에서 읽은 단가 (부가세 포함). 딱 한 번 넣는다(이미 있는 값도 이 값으로).
+  await sql.begin(async (tx) => {
+    const [done] = await tx`
+      insert into public.app_meta (key, value) values ('seed_prices_cj_20261201', now()::text)
+      on conflict (key) do nothing returning key`;
+    if (!done) return;
+    for (const [id, price] of Object.entries(CJ_PRICES_20261201)) {
+      await tx`
+        insert into public.item_prices (item_id, price) values (${id}, ${price})
+        on conflict (item_id) do update set price = excluded.price, updated_at = now()`;
+    }
+  });
+
   await sql.begin(async (tx) => {
     const [done] = await tx`
       insert into public.app_meta (key, value) values ('seed_prices_v1', now()::text)
@@ -104,6 +117,19 @@ export async function loadPriceInfo() {
     variable: rows.filter((r) => r.variable).map((r) => r.item_id),
   };
 }
+
+const CJ_PRICES_20261201: Record<string, number> = {
+  "cj:토마토소스": 31_735, // 토마토파스타소스 5kg (126,940 ÷ 4)
+  "cj:봉골레": 5_500, // 백합조개 1kg
+  "cj:총알새송이": 3_660, // 2kg/BOX
+  "cj:마늘": 13_180, // 깐마늘 1kg
+  "cj:갈릭치즈드레싱": 6_050, // 1kg (30,250 ÷ 5)
+  "cj:홀그레인": 9_130, // 르네 820g
+  "cj:고추기름": 8_470, // 이츠웰 1.8L
+  "cj:다시다": 13_750, // 이츠웰 쇠고기진한다시 2kg (27,500 ÷ 2)
+  "cj:볶음밥": 11_902, // 한우물 야채볶음밥 3kg (35,706 ÷ 3)
+  "cj:쌀": 64_930, // 신선담은쌀 20kg
+};
 
 export async function db(): Promise<Sql> {
   const sql = getSql();
