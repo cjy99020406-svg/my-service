@@ -150,6 +150,9 @@ const CJ_PRICES_20261201: Record<string, number> = {
   "cj:투움바시즈닝": 15_895, // 투움바소스분말 1kg
   "cj:양파": 2_700, // 깐양파 1kg
   "cj:스위트콘": 4_862, // 스위트콘(샐러리아용) 2.95kg
+  "cj:샐러드": 8_250, // 점장 제공
+  "cj:혼다시": 20_680, // 점장 제공
+  "cj:게맛살": 6_567, // 점장 제공
 };
 
 export async function db(): Promise<Sql> {
