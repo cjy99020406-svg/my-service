@@ -72,6 +72,29 @@ const PATCHES: { key: string; apply: (c: Catalog) => Catalog }[] = [
       return { ...c, items };
     },
   },
+  {
+    // 2026-12-01 점장 제공 이너피스 단가 목록에 맞춰: 윙/봉 나누기, 새 품목 추가
+    key: "patch_innerpeace_items_v1",
+    apply: (c) => {
+      let items = c.items.map((it) =>
+        it.id === "innerpeace:사세 윙/봉" ? { ...it, name: "사세 버팔로윙" } : it.id === "innerpeace:오이피클" && !it.note ? { ...it, note: "일회용" } : it,
+      );
+      const add = (id: string, name: string, zone: string, after: string) => {
+        if (items.some((it) => it.id === id)) return;
+        const at = items.findIndex((it) => it.id === after);
+        const item = { id, name, group: "innerpeace", vendor: "innerpeace", zone };
+        items = at === -1 ? [...items, item] : [...items.slice(0, at + 1), item, ...items.slice(at + 1)];
+      };
+      add("innerpeace:사세 봉", "사세 봉", "창고 냉동", "innerpeace:사세 윙/봉");
+      add("innerpeace:트러플오일", "트러플오일", "드라이 선반", "innerpeace:양파후레이크");
+      add("innerpeace:오레가노", "오레가노", "드라이 선반", "innerpeace:양파후레이크");
+      add("innerpeace:올리브", "올리브", "드라이 선반", "innerpeace:양파후레이크");
+      add("innerpeace:마요네즈", "마요네즈", "드라이 선반", "innerpeace:양파후레이크");
+      add("innerpeace:케찹", "케찹", "드라이 선반", "innerpeace:양파후레이크");
+      add("innerpeace:토닉워터", "토닉워터", "홀", "innerpeace:오이피클");
+      return { ...c, items };
+    },
+  },
 ];
 
 async function applyPatches(sql: Awaited<ReturnType<typeof db>>) {

@@ -121,7 +121,7 @@ function list(
   group: string,
   vendor: string,
   zone: string | undefined,
-  names: (string | { name: string; d2?: boolean; note?: string; period?: Period; unit?: string })[],
+  names: (string | { name: string; id?: string; d2?: boolean; note?: string; period?: Period; unit?: string })[],
 ): Item[] {
   return names.map((n) => {
     const o = typeof n === "string" ? { name: n } : n;
@@ -164,15 +164,18 @@ export const ITEMS: Item[] = [
   ...list("innerpeace", "innerpeace", "홀 냉장 · 서초점 확인", ["갈릭디핑소스", "오리엔탈소스", "명란마요소스", "치폴레소스"]),
   ...list("innerpeace", "innerpeace", "드라이 선반", [
     "EV 올리브유", "파프리카시즈닝", "우스타소스", "맛소금", "치킨스톡", "봉골레파우더", "백설탕", "피클캔", "할라피뇨", "양파후레이크",
+    "케찹", "마요네즈", "올리브", "오레가노", "트러플오일",
   ]),
   ...list("innerpeace", "innerpeace", "창고 냉동", [
-    "그라나빠다노", "앵커버터", "엔젤헤어", "뇨끼", "바질페스토", "사세 윙/봉", "치즈볼", "치즈스틱", "감자튀김(케이준)", "매쉬",
+    "그라나빠다노", "앵커버터", "엔젤헤어", "뇨끼", "바질페스토",
+    // id는 예전 "사세 윙/봉" 그대로 둔다 (단가·기록 연결 유지)
+    { id: "innerpeace:사세 윙/봉", name: "사세 버팔로윙" }, "사세 봉", "치즈볼", "치즈스틱", "감자튀김(케이준)", "매쉬",
     // 12월 한정 (평소엔 CJ)
     { name: "베이컨", note: "12월 한정 · 평소엔 CJ", period: { ...DEC_2026, mode: "only" } },
     { name: "새우", note: "12월 한정 · 평소엔 CJ", period: { ...DEC_2026, mode: "only" } },
   ]),
   ...list("innerpeace", "innerpeace", "홀", [
-    "쿠킹크림", "링귀니", "페투치네", "오이피클",
+    "쿠킹크림", "링귀니", "페투치네", { name: "오이피클", note: "일회용" }, "토닉워터",
     // 우유: CJ 품절 동안 이너피스(믈레코비타). 품절 풀리면 vendor/group을 "cj"로 바꾼다.
     { name: "우유", note: "믈레코비타 · CJ 품절 중, 풀리면 CJ로" },
   ]),

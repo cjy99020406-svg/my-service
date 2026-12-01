@@ -75,6 +75,18 @@ async function ensureSchema(sql: Sql) {
 
   await sql.begin(async (tx) => {
     const [done] = await tx`
+      insert into public.app_meta (key, value) values ('seed_prices_innerpeace_20261201', now()::text)
+      on conflict (key) do nothing returning key`;
+    if (!done) return;
+    for (const [id, price] of Object.entries(INNERPEACE_PRICES_20261201)) {
+      await tx`
+        insert into public.item_prices (item_id, price) values (${id}, ${price})
+        on conflict (item_id) do update set price = excluded.price, updated_at = now()`;
+    }
+  });
+
+  await sql.begin(async (tx) => {
+    const [done] = await tx`
       insert into public.app_meta (key, value) values ('seed_prices_v1', now()::text)
       on conflict (key) do nothing returning key`;
     if (!done) return; // 이미 넣었음
@@ -153,6 +165,47 @@ const CJ_PRICES_20261201: Record<string, number> = {
   "cj:샐러드": 8_250, // 점장 제공
   "cj:혼다시": 20_680, // 점장 제공
   "cj:게맛살": 6_567, // 점장 제공
+};
+
+// 2026-12-01 점장 제공 이너피스(발주퀵) 단가
+const INNERPEACE_PRICES_20261201: Record<string, number> = {
+  "innerpeace:백설탕": 5_300,
+  "innerpeace:오이피클": 36_850, // 일회용
+  "innerpeace:피클캔": 5_200, // 오이피클 슬라이스
+  "innerpeace:뇨끼": 6_500,
+  "innerpeace:쿠킹크림": 4_250, // 밀락
+  "innerpeace:우유": 1_650, // 멸균우유
+  "innerpeace:새우": 13_300, // 탈각새우 (12월 한정)
+  "innerpeace:치킨스톡": 17_500, // 치킨파우더
+  "innerpeace:봉골레파우더": 22_500,
+  "innerpeace:그라나빠다노": 30_000, // 파우더
+  "innerpeace:앵커버터": 6_350,
+  "innerpeace:엔젤헤어": 22_500, // MC 55
+  "innerpeace:사세 윙/봉": 15_500, // 사세 버팔로윙
+  "innerpeace:사세 봉": 11_900,
+  "innerpeace:페투치네": 1_990,
+  "innerpeace:치즈볼": 8_900,
+  "innerpeace:치즈스틱": 14_000, // 칠리스
+  "innerpeace:우스타소스": 4_140,
+  "innerpeace:링귀니": 1_450,
+  "innerpeace:명란마요소스": 15_300,
+  "innerpeace:감자튀김(케이준)": 9_100,
+  "innerpeace:할라피뇨": 6_490,
+  "innerpeace:바질페스토": 18_000,
+  "innerpeace:EV 올리브유": 52_000,
+  "innerpeace:양파후레이크": 4_000,
+  "innerpeace:치폴레소스": 7_150,
+  "innerpeace:토닉워터": 19_000,
+  "innerpeace:매쉬": 6_200,
+  "innerpeace:맛소금": 3_410,
+  "innerpeace:케찹": 6_270,
+  "innerpeace:마요네즈": 14_500,
+  "innerpeace:오리엔탈소스": 8_150, // 오리엔탈드레싱
+  "innerpeace:갈릭디핑소스": 9_000,
+  "innerpeace:올리브": 13_200,
+  "innerpeace:파프리카시즈닝": 7_900, // 파프리카파우더
+  "innerpeace:오레가노": 4_400,
+  "innerpeace:트러플오일": 25_900,
 };
 
 export async function db(): Promise<Sql> {
