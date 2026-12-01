@@ -133,6 +133,7 @@ const CJ_PRICES_20261201: Record<string, number> = {
   "cj:메추리알": 8_492, // 이츠웰 깐메추리알 1kg/PAC (16,984 ÷ 2)
   "cj:루꼴라": 11_770, // 와일드루꼴라 1kg/BOX
   "cj:새우": 14_300, // 생칵테일새우 900g
+  "cj:탄산수": 10_230, // 일화 초정탄산수 190ml 1박스
 };
 
 export async function db(): Promise<Sql> {

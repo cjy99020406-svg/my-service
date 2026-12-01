@@ -152,7 +152,7 @@ export const ITEMS: Item[] = [
     { name: "새우", note: "12월엔 이너피스에서 발주", period: { ...DEC_2026, mode: "except" } },
     "소세지",
   ]),
-  ...list("cj", "cj", "홀", ["쌀", "양파"]),
+  ...list("cj", "cj", "홀", ["쌀", "양파", { name: "탄산수", note: "일화 초정탄산수 190ml 캔", unit: "박스" }]),
 
   // 식봄
   ...list("sikbom", "sikbom", undefined, [

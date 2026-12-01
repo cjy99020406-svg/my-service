@@ -59,6 +59,19 @@ const PATCHES: { key: string; apply: (c: Catalog) => Catalog }[] = [
       ),
     }),
   },
+  {
+    // 2026-12-01 점장 요청: CJ에서 주문하는 탄산수 추가 (CJ '홀' 품목 뒤에)
+    key: "patch_add_sparkling_water_v1",
+    apply: (c) => {
+      if (c.items.some((it) => it.id === "cj:탄산수")) return c;
+      const item = { id: "cj:탄산수", name: "탄산수", group: "cj", vendor: "cj", zone: "홀", note: "일화 초정탄산수 190ml 캔", unit: "박스" };
+      let at = -1;
+      c.items.forEach((it, i) => it.group === "cj" && (at = i));
+      const items = [...c.items];
+      items.splice(at === -1 ? items.length : at + 1, 0, item);
+      return { ...c, items };
+    },
+  },
 ];
 
 async function applyPatches(sql: Awaited<ReturnType<typeof db>>) {
