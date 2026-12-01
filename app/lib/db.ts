@@ -195,6 +195,7 @@ const SIKBOM_PRICES_20261201: Record<string, number> = {
   "sikbom:들깨맛기름": 9_450, // 한식품 들깨맛기름 1.8L
   "sikbom:산초기름": 13_610, // 천미방 산초기름 1.5L
   "sikbom:냉동명란": 15_680, // 명란 파지 1kg (47,040 ÷ 3)
+  "sikbom:캐러멜라이징어니언": 7_940, // 산들네이처 카라멜라이즈드어니언 500g (119,100 ÷ 15) — 푸드팡
 };
 const SIKBOM_COMPARE_20261201: Record<string, number> = {
   "cj:고추기름": 7_970, // 한식품 고추맛기름 1.8L (15,940 ÷ 2) — CJ 이츠웰 8,470원
