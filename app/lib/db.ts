@@ -84,6 +84,12 @@ async function ensureSchema(sql: Sql) {
         insert into public.item_prices (item_id, price) values (${id}, ${price})
         on conflict (item_id) do update set price = excluded.price, updated_at = now()`;
     }
+    // CJ 품목을 식봄에서 샀을 때 가격 (비교용)
+    for (const [id, price] of Object.entries(SIKBOM_COMPARE_20261201)) {
+      await tx`
+        insert into public.vendor_prices (item_id, vendor_id, price) values (${id}, 'sikbom', ${price})
+        on conflict (item_id, vendor_id) do update set price = excluded.price, updated_at = now()`;
+    }
   });
 
   await sql.begin(async (tx) => {
@@ -183,7 +189,12 @@ const CJ_PRICES_20261201: Record<string, number> = {
 // 2026-12-01 식봄 주문내역 (다봄푸드)
 const SIKBOM_PRICES_20261201: Record<string, number> = {
   "sikbom:마라소스": 11_010, // 고추명가 마라탕소스 1kg (22,020 ÷ 2)
-  "sikbom:특란": 5_980, // 특란 30입 1판 (89,700 ÷ 15판)
+  "sikbom:특란": 5_980, // 특란 30입 1판 (89,700 ÷ 15판). 이전 주문은 6,400원 (64,000 ÷ 10판)
+  "sikbom:참맛기름": 8_430, // 새봄 참맛기름 1.8L
+  "sikbom:홍게살": 11_200, // 국산가공 홍게살 700g (33,600 ÷ 3) — 벌크푸드
+};
+const SIKBOM_COMPARE_20261201: Record<string, number> = {
+  "cj:고추기름": 7_970, // 한식품 고추맛기름 1.8L (15,940 ÷ 2) — CJ 이츠웰 8,470원
 };
 
 // 2026-12-01 점장 제공 이너피스(발주퀵) 단가
