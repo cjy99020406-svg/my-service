@@ -73,6 +73,19 @@ async function ensureSchema(sql: Sql) {
     }
   });
 
+  // 2026-12-01 식봄 주문내역에서 읽은 단가 (seed_prices_sikbom_* 키를 바꾸면 다시 한 번 들어간다)
+  await sql.begin(async (tx) => {
+    const [done] = await tx`
+      insert into public.app_meta (key, value) values ('seed_prices_sikbom_20261201', now()::text)
+      on conflict (key) do nothing returning key`;
+    if (!done) return;
+    for (const [id, price] of Object.entries(SIKBOM_PRICES_20261201)) {
+      await tx`
+        insert into public.item_prices (item_id, price) values (${id}, ${price})
+        on conflict (item_id) do update set price = excluded.price, updated_at = now()`;
+    }
+  });
+
   await sql.begin(async (tx) => {
     const [done] = await tx`
       insert into public.app_meta (key, value) values ('seed_prices_innerpeace_20261201', now()::text)
@@ -165,6 +178,12 @@ const CJ_PRICES_20261201: Record<string, number> = {
   "cj:샐러드": 8_250, // 점장 제공
   "cj:혼다시": 20_680, // 점장 제공
   "cj:게맛살": 6_567, // 점장 제공
+};
+
+// 2026-12-01 식봄 주문내역 (다봄푸드)
+const SIKBOM_PRICES_20261201: Record<string, number> = {
+  "sikbom:마라소스": 11_010, // 고추명가 마라탕소스 1kg (22,020 ÷ 2)
+  "sikbom:특란": 5_980, // 특란 30입 1판 (89,700 ÷ 15판)
 };
 
 // 2026-12-01 점장 제공 이너피스(발주퀵) 단가
