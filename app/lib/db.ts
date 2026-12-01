@@ -235,6 +235,7 @@ const INNERPEACE_PRICES_20261201: Record<string, number> = {
   "innerpeace:토닉워터": 19_000,
   "innerpeace:매쉬": 6_200,
   "innerpeace:맛소금": 3_410,
+  "sikbom:꽃소금": 4_000, // 이너피스에서 주문 (품목 id는 예전 식봄 그대로)
   "innerpeace:케찹": 6_270,
   "innerpeace:마요네즈": 14_500,
   "innerpeace:오리엔탈소스": 8_150, // 오리엔탈드레싱

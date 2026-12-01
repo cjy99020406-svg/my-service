@@ -95,6 +95,19 @@ const PATCHES: { key: string; apply: (c: Catalog) => Catalog }[] = [
       return { ...c, items };
     },
   },
+  {
+    // 2026-12-01 점장: 꽃소금은 이너피스에서 주문 (id는 그대로, 맛소금 뒤로 옮김)
+    key: "patch_flower_salt_innerpeace_v1",
+    apply: (c) => {
+      const it = c.items.find((x) => x.id === "sikbom:꽃소금");
+      if (!it || it.vendor === "innerpeace") return c;
+      const moved = { ...it, vendor: "innerpeace", group: "innerpeace", zone: "드라이 선반" };
+      const rest = c.items.filter((x) => x.id !== it.id);
+      const at = rest.findIndex((x) => x.id === "innerpeace:맛소금");
+      const items = at === -1 ? [...rest, moved] : [...rest.slice(0, at + 1), moved, ...rest.slice(at + 1)];
+      return { ...c, items };
+    },
+  },
 ];
 
 async function applyPatches(sql: Awaited<ReturnType<typeof db>>) {
