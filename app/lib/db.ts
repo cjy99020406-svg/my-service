@@ -176,6 +176,7 @@ const INNERPEACE_PRICES_20261201: Record<string, number> = {
   "innerpeace:쿠킹크림": 4_250, // 밀락
   "innerpeace:우유": 1_650, // 멸균우유
   "innerpeace:새우": 13_300, // 탈각새우 (12월 한정)
+  "innerpeace:베이컨": 6_200, // 12월 한정
   "innerpeace:치킨스톡": 17_500, // 치킨파우더
   "innerpeace:봉골레파우더": 22_500,
   "innerpeace:그라나빠다노": 30_000, // 파우더
