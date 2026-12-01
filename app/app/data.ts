@@ -18,7 +18,7 @@ export type Vendor = {
 };
 
 export const VENDORS: Vendor[] = [
-  { id: "cj", name: "CJ (온리원 푸드넷)", method: "app", methodLabel: "앱" },
+  { id: "cj", name: "CJ (온리원 푸드넷)", method: "app", methodLabel: "앱·웹", link: "https://onlyonefoodnetfo.ifresh.co.kr/login" },
   { id: "sikbom", name: "식봄", method: "app", methodLabel: "앱", link: "https://www.foodspring.co.kr" },
   { id: "innerpeace", name: "이너피스 (발주퀵)", method: "app", methodLabel: "발주퀵 앱" },
   { id: "sambupack", name: "삼부팩", method: "web", methodLabel: "앱·웹", link: "https://sbpack.kr/s?u=961" },

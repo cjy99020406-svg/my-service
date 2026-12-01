@@ -47,6 +47,18 @@ const PATCHES: { key: string; apply: (c: Catalog) => Catalog }[] = [
       ),
     }),
   },
+  {
+    // 2026-12-01 점장 제공: CJ 온리원 푸드넷 웹 주소 (이미 링크를 넣었으면 그대로 둔다)
+    key: "patch_cj_link_v1",
+    apply: (c) => ({
+      ...c,
+      vendors: c.vendors.map((v) =>
+        v.id === "cj" && !v.link
+          ? { ...v, link: "https://onlyonefoodnetfo.ifresh.co.kr/login", methodLabel: "앱·웹" }
+          : v,
+      ),
+    }),
+  },
 ];
 
 async function applyPatches(sql: Awaited<ReturnType<typeof db>>) {
