@@ -73,7 +73,7 @@ async function ensureSchema(sql: Sql) {
     }
   });
 
-  // 2026-12-04 롯데칠성 거래명세표 (출고가는 부가세 별도 → ×1.1)
+  // 2026-12-04 롯데칠성 거래명세표 (출고가 = 부가세 포함)
   await sql.begin(async (tx) => {
     const [done] = await tx`
       insert into public.app_meta (key, value) values ('seed_prices_lotte_20261204', now()::text)
@@ -199,11 +199,11 @@ const CJ_PRICES_20261201: Record<string, number> = {
   "cj:게맛살": 6_567, // 점장 제공
 };
 
-// 2026-12-04 롯데칠성 거래명세표, 1박스(24캔) 출고가 + 부가세 10%
+// 2026-12-04 롯데칠성 거래명세표, 1박스(24캔) 출고가 (점장 확인: 부가세 포함 금액)
 const LOTTE_PRICES_20261204: Record<string, number> = {
-  "lotte:칠성사이다": 22_550, // 칠성사이다 355ml 캔 출고가 20,500
-  "lotte:펩시": 20_240, // 펩시콜라 355 캔 출고가 18,400
-  "lotte:펩시제로": 20_240, // 펩시제로 라임향 355 캔 출고가 18,400
+  "lotte:칠성사이다": 20_500, // 칠성사이다 355ml 캔
+  "lotte:펩시": 18_400, // 펩시콜라 355 캔
+  "lotte:펩시제로": 18_400, // 펩시제로 라임향 355 캔
 };
 
 // 2026-12-01 식봄 주문내역 (다봄푸드)
