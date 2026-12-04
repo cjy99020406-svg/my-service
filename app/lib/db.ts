@@ -73,6 +73,19 @@ async function ensureSchema(sql: Sql) {
     }
   });
 
+  // 2026-12-04 롯데칠성 거래명세표 (출고가는 부가세 별도 → ×1.1)
+  await sql.begin(async (tx) => {
+    const [done] = await tx`
+      insert into public.app_meta (key, value) values ('seed_prices_lotte_20261204', now()::text)
+      on conflict (key) do nothing returning key`;
+    if (!done) return;
+    for (const [id, price] of Object.entries(LOTTE_PRICES_20261204)) {
+      await tx`
+        insert into public.item_prices (item_id, price) values (${id}, ${price})
+        on conflict (item_id) do update set price = excluded.price, updated_at = now()`;
+    }
+  });
+
   // 2026-12-01 식봄 주문내역에서 읽은 단가 (seed_prices_sikbom_* 키를 바꾸면 다시 한 번 들어간다)
   await sql.begin(async (tx) => {
     const [done] = await tx`
@@ -184,6 +197,13 @@ const CJ_PRICES_20261201: Record<string, number> = {
   "cj:샐러드": 8_250, // 점장 제공
   "cj:혼다시": 20_680, // 점장 제공
   "cj:게맛살": 6_567, // 점장 제공
+};
+
+// 2026-12-04 롯데칠성 거래명세표, 1박스(24캔) 출고가 + 부가세 10%
+const LOTTE_PRICES_20261204: Record<string, number> = {
+  "lotte:칠성사이다": 22_550, // 칠성사이다 355ml 캔 출고가 20,500
+  "lotte:펩시": 20_240, // 펩시콜라 355 캔 출고가 18,400
+  "lotte:펩시제로": 20_240, // 펩시제로 라임향 355 캔 출고가 18,400
 };
 
 // 2026-12-01 식봄 주문내역 (다봄푸드)
